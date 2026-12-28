@@ -30,14 +30,23 @@ pub struct AssetManifestEntry {
     pub sha256: String,
 }
 
+/// Returns the estimated minimum free RAM in bytes required to safely load a dictionary asset.
+pub fn required_free_ram_bytes(asset_id: &str, installed_bytes: u64) -> u64 {
+    match asset_id {
+        ASSET_ID_JA_IPADIC => 200 * 1024 * 1024,
+        ASSET_ID_JA_UNIDIC => 2_500 * 1024 * 1024,
+        _ => installed_bytes.saturating_mul(5).max(16 * 1024 * 1024),
+    }
+}
+
 /// Returns the default built-in manifest catalog of Japanese morphological dictionaries.
 pub fn default_asset_manifests() -> Vec<AssetManifestEntry> {
     vec![
         AssetManifestEntry {
             id: ASSET_ID_JA_IPADIC.to_string(),
             kind: AssetKind::JapaneseDictionary,
-            display_name: "Japanese Dictionary (IPADIC Compact)".to_string(),
-            description: "Lightweight MeCab IPADIC dictionary (~8 MB, fast load) for offline Furigana and Romaji on desktop and mobile.".to_string(),
+            display_name: "Japanese Dictionary (IPADIC Compact — Recommended)".to_string(),
+            description: "Lightweight MeCab IPADIC dictionary (~8 MB, ~60 MB RAM, <0.4s load) for fast offline Furigana and Romaji on desktop and mobile.".to_string(),
             version: "2.7.0".to_string(),
             filename: "ipadic-mecab-2_7_0.dic.zst".to_string(),
             download_url: "https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz".to_string(),
@@ -47,8 +56,8 @@ pub fn default_asset_manifests() -> Vec<AssetManifestEntry> {
         AssetManifestEntry {
             id: ASSET_ID_JA_UNIDIC.to_string(),
             kind: AssetKind::JapaneseDictionary,
-            display_name: "Japanese Dictionary (UniDic CWJ)".to_string(),
-            description: "Comprehensive modern UniDic dictionary (~402 MB download, high RAM usage) with stronger coverage of contemporary Japanese and colloquial lyrics.".to_string(),
+            display_name: "Japanese Dictionary (UniDic CWJ — High Memory)".to_string(),
+            description: "Comprehensive modern UniDic dictionary (~402 MB download, ~1.5-2 GB RAM) for high-memory desktops needing maximum colloquial coverage.".to_string(),
             version: "3.1.1".to_string(),
             filename: "unidic-cwj-3_1_1.dic.zst".to_string(),
             download_url: "https://github.com/daac-tools/vibrato/releases/download/v0.5.0/unidic-cwj-3_1_1.tar.xz".to_string(),

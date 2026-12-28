@@ -14,7 +14,17 @@ use std::sync::Arc;
 use lyrics_core::LyricsEngine;
 use lyrics_types::{CoreResult, StoragePaths};
 use serde::{Deserialize, Serialize};
+use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use tauri::WebviewWindow;
+
+/// Returns currently available OS physical RAM in bytes for memory-aware dictionary auto-loading.
+pub fn available_memory_bytes() -> Option<u64> {
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+    );
+    let avail = sys.available_memory();
+    (avail > 0).then_some(avail)
+}
 
 /// Runtime platform capabilities exposed to the OS-agnostic Svelte 5 frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,5 +167,16 @@ pub fn secret_delete(account: &str) -> CoreResult<()> {
     {
         let _ = account;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_non_zero_available_memory_on_desktop() {
+        let avail = available_memory_bytes().expect("desktop OS should report available RAM");
+        assert!(avail > 0);
     }
 }

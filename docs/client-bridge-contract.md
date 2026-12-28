@@ -147,7 +147,7 @@ All fields use **`camelCase`** JSON keys; optional fields are omitted when `None
 ### 4.5 Config, Assets & Errors (`config.rs`, `asset.rs`, `error.rs`)
 - `ProxyConfig` *(tagged by `"mode"`)*: `{ mode: "direct" } | { mode: "system" } | { mode: "custom", scheme: "http" | "https" | "socks5", host, port, username?, password? }`
 - `NetConfig`: `{ proxy, connectTimeoutMs, requestTimeoutMs, maxRetries, userAgent }`
-- `AnnotatorConfig`: `{ romajiStyle, autoLoadOnJapaneseTrack, enableLlmRefinement }`
+- `AnnotatorConfig`: `{ romajiStyle, autoLoadOnJapaneseTrack, enableLlmRefinement, preferredDictionaryId?, idleUnloadSecs }`
 - `CacheScope`: `"all" | "lyrics" | "annotations" | "translations" | "explanations"`
 - `StorageStats`: `{ cacheBytes, userdataBytes, assetsBytes }`
 - `AssetState` *(tagged by `"status"`)*: `notInstalled` | `downloading { downloadedBytes, totalBytes? }` | `verifying` | `installed { installedBytes }` | `loading` | `loaded { installedBytes }` | `failed { reason }`

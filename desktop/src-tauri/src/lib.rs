@@ -16,7 +16,7 @@ use lyrics_core::LyricsEngine;
 use tauri::{Manager, WindowEvent};
 
 use crate::state::{AppState, HydrationCache};
-use crate::sync_loop::{spawn_sync_ticker, TauriCoreEventListener};
+use crate::sync_loop::{spawn_idle_unload_watcher, spawn_sync_ticker, TauriCoreEventListener};
 
 /// Boots the Tauri v2 desktop application with the shared `LyricsEngine` core,
 /// persistent config + OS secret vault, host media session monitor, system tray,
@@ -41,8 +41,10 @@ pub fn run() {
                 LyricsEngine::new(config, listener.clone())
                     .map_err(|err| std::io::Error::other(err.to_string()))?,
             );
+            let _ = engine.set_available_ram_provider(Arc::new(platform::available_memory_bytes));
             listener.attach_engine(engine.clone());
             spawn_sync_ticker(engine.clone());
+            spawn_idle_unload_watcher(engine.clone());
 
             let app_state = AppState::new(engine.clone(), hydration, &data_dir);
             let initial_hotkey = app_state

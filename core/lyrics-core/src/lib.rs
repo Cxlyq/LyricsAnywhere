@@ -17,8 +17,11 @@ pub mod net;
 pub mod storage;
 pub mod translator;
 
-pub use assets::{AssetManager, AssetManifestEntry, ASSET_ID_JA_IPADIC, ASSET_ID_JA_UNIDIC};
-pub use facade::{CoreEventListener, LyricsEngine};
+pub use assets::{
+    manifest::required_free_ram_bytes, AssetManager, AssetManifestEntry, ASSET_ID_JA_IPADIC,
+    ASSET_ID_JA_UNIDIC,
+};
+pub use facade::{AvailableRamProvider, CoreEventListener, LyricsEngine};
 pub use ja_annotator::{
     JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION, OFFLINE_ANNOTATOR_VERSION,
 };

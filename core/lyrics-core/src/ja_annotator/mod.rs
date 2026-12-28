@@ -219,7 +219,7 @@ impl Default for JapaneseAnnotator {
     }
 }
 
-fn document_needs_japanese_annotation(doc: &LyricDocument) -> bool {
+pub(crate) fn document_needs_japanese_annotation(doc: &LyricDocument) -> bool {
     if doc.language_hint.as_deref() == Some("ja") {
         return true;
     }

@@ -334,6 +334,8 @@ export function createMockBridge(): DesktopBridge {
     romajiStyle: "hepburn",
     autoLoadOnJapaneseTrack: true,
     enableLlmRefinement: true,
+    preferredDictionaryId: "ja-ipadic-v1",
+    idleUnloadSecs: 300,
   };
   let targetLang = "zh-CN";
   let storageStats: StorageStats = {

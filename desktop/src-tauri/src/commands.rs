@@ -171,6 +171,18 @@ pub fn list_assets(state: State<'_, AppState>) -> CoreResult<Vec<AssetDescriptor
 pub async fn download_asset(state: State<'_, AppState>, asset_id: String) -> CoreResult<()> {
     let cancel = CancellationToken::new();
     let _ = state.engine.download_asset(&asset_id, &cancel).await?;
+
+    // If a Japanese track is already playing without annotations, immediately annotate it
+    // using the newly installed dictionary via cache-miss auto-load.
+    let active_doc = state
+        .hydration
+        .read()
+        .ok()
+        .and_then(|cache| cache.lyrics.clone());
+    if let Some(doc) = active_doc {
+        let engine = state.engine.clone();
+        let _ = tokio::task::spawn_blocking(move || engine.annotate_lyrics(&doc)).await;
+    }
     Ok(())
 }
 
@@ -255,7 +267,7 @@ pub async fn test_connectivity(state: State<'_, AppState>, target_url: String) -
 }
 
 #[tauri::command]
-pub fn update_annotator_config(
+pub async fn update_annotator_config(
     state: State<'_, AppState>,
     annotator_config: AnnotatorConfig,
 ) -> CoreResult<()> {
@@ -269,7 +281,8 @@ pub fn update_annotator_config(
         .ok()
         .and_then(|cache| cache.lyrics.clone());
     if let Some(doc) = active_doc {
-        let _ = state.engine.annotate_lyrics(&doc);
+        let engine = state.engine.clone();
+        let _ = tokio::task::spawn_blocking(move || engine.annotate_lyrics(&doc)).await;
     }
     Ok(())
 }
