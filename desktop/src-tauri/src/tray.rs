@@ -1,26 +1,95 @@
-//! System tray icon/menu and global click-through unlock shortcut management.
+//! System tray icon/menu (with dynamic multi-language support) and global click-through
+//! unlock shortcut management.
 
 use lyrics_types::{CoreError, CoreResult, ErrorCode};
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::platform;
 use crate::state::{AppState, DesktopEvent};
 
+const TRAY_ID: &str = "lyrics-anywhere-tray";
 const MENU_TOGGLE_LOCK: &str = "toggle-overlay-lock";
 const MENU_TOGGLE_VISIBLE: &str = "toggle-overlay-visible";
 const MENU_OPEN_MAIN: &str = "open-main-window";
 const MENU_QUIT: &str = "quit-app";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TrayLabels {
+    toggle_lock: &'static str,
+    toggle_visible: &'static str,
+    open_main: &'static str,
+    quit: &'static str,
+}
+
+/// Resolves a `ui_locale` preference (`"system"`, `"zh-CN"`, `"ja"`, `"en"`) into a supported locale code.
+pub(crate) fn resolve_tray_locale(ui_locale: &str) -> &'static str {
+    let trimmed = ui_locale.trim();
+    if trimmed.eq_ignore_ascii_case("zh-cn") || trimmed.eq_ignore_ascii_case("zh") {
+        return "zh-CN";
+    }
+    if trimmed.eq_ignore_ascii_case("ja") || trimmed.to_ascii_lowercase().starts_with("ja-") {
+        return "ja";
+    }
+    if trimmed.eq_ignore_ascii_case("en") || trimmed.to_ascii_lowercase().starts_with("en-") {
+        return "en";
+    }
+
+    // Fallback for `"system"` or unknown values: inspect standard locale env vars when present.
+    let env_lang = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if env_lang.starts_with("zh") {
+        "zh-CN"
+    } else if env_lang.starts_with("ja") {
+        "ja"
+    } else {
+        "en"
+    }
+}
+
+fn tray_labels_for_locale(locale: &str) -> TrayLabels {
+    match resolve_tray_locale(locale) {
+        "zh-CN" => TrayLabels {
+            toggle_lock: "切换悬浮窗锁定（鼠标穿透）",
+            toggle_visible: "显示 / 隐藏悬浮歌词",
+            open_main: "打开 LyricsAnywhere",
+            quit: "退出软件",
+        },
+        "ja" => TrayLabels {
+            toggle_lock: "オーバーレイ固定切替（クリック透過）",
+            toggle_visible: "歌詞オーバーレイの表示 / 非表示",
+            open_main: "LyricsAnywhere を開く",
+            quit: "終了",
+        },
+        _ => TrayLabels {
+            toggle_lock: "Toggle Overlay Lock (Click-Through)",
+            toggle_visible: "Show / Hide Overlay",
+            open_main: "Open LyricsAnywhere",
+            quit: "Quit",
+        },
+    }
+}
+
 /// Initializes the desktop system tray menu and registers the initial global unlock shortcut.
-pub fn setup_tray_and_shortcuts(app: &AppHandle, initial_hotkey: &str) {
-    if let Err(err) = build_tray(app) {
+pub fn setup_tray_and_shortcuts(app: &AppHandle, initial_hotkey: &str, initial_locale: &str) {
+    if let Err(err) = build_tray(app, initial_locale) {
         eprintln!("Failed to initialize system tray: {err}");
     }
     if let Err(err) = register_unlock_hotkey(app, initial_hotkey) {
         eprintln!("Failed to register global unlock shortcut '{initial_hotkey}': {err}");
+    }
+}
+
+/// Rebuilds the system tray menu in place to match an updated UI language preference.
+pub fn update_tray_language(app: &AppHandle, ui_locale: &str) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(app, ui_locale) {
+            let _ = tray.set_menu(Some(menu));
+        }
     }
 }
 
@@ -138,22 +207,25 @@ pub fn register_unlock_hotkey(app: &AppHandle, shortcut: &str) -> CoreResult<()>
     })
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let toggle_lock =
-        MenuItemBuilder::with_id(MENU_TOGGLE_LOCK, "Toggle Overlay Lock (Click-Through)")
-            .build(app)?;
+fn build_tray_menu(app: &AppHandle, ui_locale: &str) -> tauri::Result<Menu<Wry>> {
+    let labels = tray_labels_for_locale(ui_locale);
+    let toggle_lock = MenuItemBuilder::with_id(MENU_TOGGLE_LOCK, labels.toggle_lock).build(app)?;
     let toggle_visible =
-        MenuItemBuilder::with_id(MENU_TOGGLE_VISIBLE, "Show / Hide Overlay").build(app)?;
-    let open_main = MenuItemBuilder::with_id(MENU_OPEN_MAIN, "Open LyricsAnywhere").build(app)?;
-    let quit = MenuItemBuilder::with_id(MENU_QUIT, "Quit").build(app)?;
+        MenuItemBuilder::with_id(MENU_TOGGLE_VISIBLE, labels.toggle_visible).build(app)?;
+    let open_main = MenuItemBuilder::with_id(MENU_OPEN_MAIN, labels.open_main).build(app)?;
+    let quit = MenuItemBuilder::with_id(MENU_QUIT, labels.quit).build(app)?;
 
-    let menu = MenuBuilder::new(app)
+    MenuBuilder::new(app)
         .items(&[&toggle_lock, &toggle_visible, &open_main])
         .separator()
         .item(&quit)
-        .build()?;
+        .build()
+}
 
-    let mut builder = TrayIconBuilder::with_id("lyrics-anywhere-tray")
+fn build_tray(app: &AppHandle, ui_locale: &str) -> tauri::Result<()> {
+    let menu = build_tray_menu(app, ui_locale)?;
+
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("LyricsAnywhere")
         .menu(&menu)
         .on_menu_event(|app_handle, event| match event.id().as_ref() {
@@ -194,4 +266,24 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let _tray = builder.build(app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_and_localizes_tray_labels_for_en_zh_and_ja() {
+        assert_eq!(resolve_tray_locale("zh-CN"), "zh-CN");
+        assert_eq!(resolve_tray_locale("ja"), "ja");
+        assert_eq!(resolve_tray_locale("en-US"), "en");
+
+        let en = tray_labels_for_locale("en");
+        let zh = tray_labels_for_locale("zh-CN");
+        let ja = tray_labels_for_locale("ja");
+
+        assert_eq!(en.quit, "Quit");
+        assert_eq!(zh.quit, "退出软件");
+        assert_eq!(ja.quit, "終了");
+    }
 }

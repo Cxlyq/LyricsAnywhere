@@ -324,16 +324,20 @@ pub fn update_ui_settings(
     state: State<'_, AppState>,
     settings: DesktopUiSettings,
 ) -> CoreResult<()> {
-    let prev_hotkey = state
+    let (prev_hotkey, prev_locale) = state
         .ui_settings
         .read()
-        .map(|g| g.unlock_hotkey.clone())
+        .map(|g| (g.unlock_hotkey.clone(), g.ui_locale.clone()))
         .unwrap_or_default();
     let next_hotkey = settings.unlock_hotkey.clone();
+    let next_locale = settings.ui_locale.clone();
 
     state.save_ui_settings(settings.clone())?;
     if next_hotkey != prev_hotkey {
         let _ = tray::register_unlock_hotkey(&app, &next_hotkey);
+    }
+    if next_locale != prev_locale {
+        tray::update_tray_language(&app, &next_locale);
     }
     let _ = app.emit(
         "desktop-event",

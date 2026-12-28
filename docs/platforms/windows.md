@@ -127,6 +127,8 @@ export interface DesktopUiSettings {
   backgroundOpacity: number;      // 0.0..=1.0
   autoHideWhenPaused: boolean;
   unlockHotkey: string;           // Default: "Ctrl+Alt+L"
+  closeBehavior: "hideToTray" | "quit";
+  uiLocale: "system" | "zh-CN" | "ja" | "en";
   ignoredMediaApps: string[];     // e.g. browser processes user wants to ignore
 }
 
@@ -184,6 +186,7 @@ All fallible commands return `Result<T, CoreError>` so frontend error handling s
 | **Window Control** | `update_ui_settings` | `{ settings: DesktopUiSettings }` | `void` | Persists to `data_dir/ui-settings.json` & emits `uiSettingsChanged` |
 | | `set_overlay_locked` / `set_overlay_visible` | `{ locked }` / `{ visible }` | `void` | Applies Win32 click-through / visibility & emits `overlayStateChanged` |
 | | `open_main_window` | `{ tab?: string }` | `void` | Opens/focuses Main window (e.g., clicking a lyric line to explain or opening settings) |
+| | `quit_app` | — | `void` | Gracefully cancels active tasks, releases dictionaries, and exits all windows and system tray |
 
 ---
 

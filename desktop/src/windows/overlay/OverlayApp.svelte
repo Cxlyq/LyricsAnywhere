@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getDesktopBridge } from "../../bridge/client";
   import RubyLine from "../../components/RubyLine.svelte";
+  import { i18n } from "../../i18n/index.svelte";
   import { overlayStore } from "../../state/overlay.svelte";
   import { playbackStore } from "../../state/playback.svelte";
   import type { LyricLine } from "../../types/core";
@@ -69,7 +70,7 @@
               {playbackStore.activeTrack.title} — {playbackStore.activeTrack.artist}
             </span>
           {:else}
-            <span class="track-label">Waiting for media playback...</span>
+            <span class="track-label">{i18n.t("overlay.waitingMedia")}</span>
           {/if}
         </div>
 
@@ -77,18 +78,18 @@
           <button
             type="button"
             class="tool-btn"
-            title="Lyrics earlier (-200ms)"
+            title={i18n.t("overlay.earlierTitle")}
             onclick={() => void bridge.adjustOffset(-200)}
           >
             -0.2s
           </button>
           <span class="offset-badge">
-            {playbackStore.syncSnapshot?.appliedOffsetMs ?? 0}ms
+            {i18n.t("lyrics.offsetMs", { ms: playbackStore.syncSnapshot?.appliedOffsetMs ?? 0 })}
           </span>
           <button
             type="button"
             class="tool-btn"
-            title="Lyrics later (+200ms)"
+            title={i18n.t("overlay.laterTitle")}
             onclick={() => void bridge.adjustOffset(200)}
           >
             +0.2s
@@ -97,10 +98,10 @@
             <button
               type="button"
               class="tool-btn"
-              title="Lock overlay ({ui.unlockHotkey} to unlock)"
+              title={i18n.t("overlay.lockTitle", { hotkey: ui.unlockHotkey })}
               onclick={() => void bridge.setOverlayLocked(true)}
             >
-              Lock
+              {i18n.t("overlay.lock")}
             </button>
           {/if}
           <button
@@ -108,7 +109,7 @@
             class="tool-btn"
             onclick={() => void bridge.openMainWindow("lyrics")}
           >
-            Settings
+            {i18n.t("overlay.settings")}
           </button>
         </div>
       </header>
@@ -116,7 +117,7 @@
 
     <section class="lyrics-stage" aria-live="polite">
       {#if playbackStore.isLoadingLyrics}
-        <p class="placeholder-text">Searching lyrics...</p>
+        <p class="placeholder-text">{i18n.t("overlay.searchingLyrics")}</p>
       {:else if playbackStore.activeLine}
         <RubyLine
           line={playbackStore.activeLine}
@@ -155,23 +156,23 @@
           />
         </div>
       {:else if playbackStore.lastError}
-        <p class="placeholder-text">{playbackStore.lastError.message}</p>
+        <p class="placeholder-text">{i18n.tError(playbackStore.lastError)}</p>
       {:else}
-        <p class="placeholder-text">LyricsAnywhere Ready</p>
+        <p class="placeholder-text">{i18n.t("overlay.ready")}</p>
       {/if}
     </section>
 
     {#if bridge.isMock && bridge.mockControls}
       <footer class="mock-bar">
-        <span>Mock Mode</span>
+        <span>{i18n.t("overlay.mockMode")}</span>
         <button type="button" class="tool-btn" onclick={() => bridge.mockControls?.togglePlayPause()}>
-          {status === "playing" ? "Pause" : "Play"}
+          {status === "playing" ? i18n.t("overlay.mockPause") : i18n.t("overlay.mockPlay")}
         </button>
         <button type="button" class="tool-btn" onclick={() => bridge.mockControls?.nextTrack()}>
-          Next Track
+          {i18n.t("overlay.mockNext")}
         </button>
         <button type="button" class="tool-btn" onclick={() => bridge.mockControls?.simulateRapidSkip()}>
-          Rapid Skip (250ms)
+          {i18n.t("overlay.mockRapidSkip")}
         </button>
       </footer>
     {/if}

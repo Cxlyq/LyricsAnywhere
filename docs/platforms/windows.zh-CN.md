@@ -127,6 +127,8 @@ export interface DesktopUiSettings {
   backgroundOpacity: number;      // 0.0..=1.0
   autoHideWhenPaused: boolean;
   unlockHotkey: string;           // 默认 "Ctrl+Alt+L"
+  closeBehavior: "hideToTray" | "quit";
+  uiLocale: "system" | "zh-CN" | "ja" | "en";
   ignoredMediaApps: string[];     // 用户希望忽略的媒体源进程列表
 }
 
@@ -184,6 +186,7 @@ export interface DesktopBootstrapState {
 | **窗口控制** | `update_ui_settings` | `{ settings: DesktopUiSettings }` | `void` | 持久化至 `data_dir/ui-settings.json` 并广播 `uiSettingsChanged` |
 | | `set_overlay_locked` / `set_overlay_visible` | `{ locked }` / `{ visible }` | `void` | 应用 Win32 穿透锁定/显示控制并广播 `overlayStateChanged` |
 | | `open_main_window` | `{ tab?: string }` | `void` | 唤起或聚焦主窗口（如点击歌词行精讲或从托盘打开设置） |
+| | `quit_app` | 无 | `void` | 优雅取消在途任务、释放常驻词典内存并彻底退出全部窗口与系统托盘 |
 
 ---
 

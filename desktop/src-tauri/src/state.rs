@@ -73,6 +73,9 @@ pub struct DesktopUiSettings {
     /// Action when clicking the main window close button (`"hideToTray"` or `"quit"`).
     #[serde(default = "default_close_behavior")]
     pub close_behavior: String,
+    /// Preferred UI language (`"system"`, `"zh-CN"`, `"ja"`, or `"en"`).
+    #[serde(default = "default_ui_locale")]
+    pub ui_locale: String,
     /// Media session source app identifiers to ignore.
     #[serde(default)]
     pub ignored_media_apps: Vec<String>,
@@ -80,6 +83,10 @@ pub struct DesktopUiSettings {
 
 fn default_close_behavior() -> String {
     "hideToTray".to_string()
+}
+
+fn default_ui_locale() -> String {
+    "system".to_string()
 }
 
 impl Default for DesktopUiSettings {
@@ -101,6 +108,7 @@ impl Default for DesktopUiSettings {
             auto_hide_when_paused: false,
             unlock_hotkey: "Ctrl+Alt+L".to_string(),
             close_behavior: default_close_behavior(),
+            ui_locale: default_ui_locale(),
             ignored_media_apps: Vec::new(),
         }
     }
@@ -512,5 +520,6 @@ mod tests {
         let decoded: DesktopUiSettings =
             serde_json::from_value(value).expect("deserialize legacy ui settings");
         assert_eq!(decoded.close_behavior, "hideToTray");
+        assert_eq!(decoded.ui_locale, "system");
     }
 }
