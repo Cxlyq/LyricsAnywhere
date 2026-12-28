@@ -1,0 +1,212 @@
+/**
+ * LyricsAnywhere Desktop Design Tokens (Option A: Fluent 2 Layout Discipline x Linear/Apple Minimal).
+ *
+ * Follows modern `color-scheme` + `light-dark()` with `@media (prefers-color-scheme: dark)` fallback
+ * and `<meta name="color-scheme">` override synchronization for zero-FOUC Light / Dark / System switching.
+ */
+
+:root {
+  /* Base color-scheme follows system unless overridden by <meta name="color-scheme"> */
+  color-scheme: light dark;
+
+  /* Raw light / dark palette endpoints */
+  --la-canvas-light: #f5f6f8;
+  --la-canvas-dark: #0b0e14;
+
+  --la-sidebar-light: #eef0f4;
+  --la-sidebar-dark: #10141d;
+
+  --la-card-light: #ffffff;
+  --la-card-dark: #151a24;
+
+  --la-elevated-light: #ffffff;
+  --la-elevated-dark: #1c2230;
+
+  --la-subtle-light: #f1f3f6;
+  --la-subtle-dark: #1b2230;
+
+  --la-hover-light: rgba(15, 23, 42, 0.045);
+  --la-hover-dark: rgba(241, 245, 249, 0.065);
+
+  --la-border-hairline-light: rgba(15, 23, 42, 0.085);
+  --la-border-hairline-dark: rgba(241, 245, 249, 0.09);
+
+  --la-border-strong-light: rgba(15, 23, 42, 0.16);
+  --la-border-strong-dark: rgba(241, 245, 249, 0.17);
+
+  --la-text-primary-light: #0f172a;
+  --la-text-primary-dark: #f1f5f9;
+
+  --la-text-secondary-light: #475569;
+  --la-text-secondary-dark: #94a3b8;
+
+  --la-text-tertiary-light: #64748b;
+  --la-text-tertiary-dark: #64748b;
+
+  --la-accent-light: #4f46e5;
+  --la-accent-dark: #818cf8;
+
+  --la-accent-hover-light: #4338ca;
+  --la-accent-hover-dark: #a5b4fc;
+
+  --la-accent-soft-light: rgba(79, 70, 229, 0.1);
+  --la-accent-soft-dark: rgba(129, 140, 248, 0.16);
+
+  --la-accent-border-light: rgba(79, 70, 229, 0.28);
+  --la-accent-border-dark: rgba(129, 140, 248, 0.36);
+
+  --la-danger-light: #dc2626;
+  --la-danger-dark: #f87171;
+
+  --la-danger-soft-light: rgba(220, 38, 38, 0.09);
+  --la-danger-soft-dark: rgba(248, 113, 113, 0.14);
+
+  --la-success-light: #16a34a;
+  --la-success-dark: #4ade80;
+
+  --la-success-soft-light: rgba(22, 163, 74, 0.1);
+  --la-success-soft-dark: rgba(74, 222, 128, 0.14);
+
+  --la-scrollbar-thumb-light: #94a3b8;
+  --la-scrollbar-thumb-dark: #475569;
+
+  --la-shadow-card-light: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --la-shadow-card-dark: 0 1px 2px rgba(0, 0, 0, 0.28), 0 6px 18px rgba(0, 0, 0, 0.22);
+
+  --la-shadow-float-light: 0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --la-shadow-float-dark: 0 14px 36px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+
+  /* Semantic tokens (light fallback default) */
+  --surface-canvas: var(--la-canvas-light);
+  --surface-sidebar: var(--la-sidebar-light);
+  --surface-card: var(--la-card-light);
+  --surface-elevated: var(--la-elevated-light);
+  --surface-subtle: var(--la-subtle-light);
+  --surface-hover: var(--la-hover-light);
+
+  --border-hairline: var(--la-border-hairline-light);
+  --border-strong: var(--la-border-strong-light);
+
+  --text-primary: var(--la-text-primary-light);
+  --text-secondary: var(--la-text-secondary-light);
+  --text-tertiary: var(--la-text-tertiary-light);
+
+  --accent: var(--la-accent-light);
+  --accent-hover: var(--la-accent-hover-light);
+  --accent-soft: var(--la-accent-soft-light);
+  --accent-border: var(--la-accent-border-light);
+
+  --danger: var(--la-danger-light);
+  --danger-soft: var(--la-danger-soft-light);
+  --success: var(--la-success-light);
+  --success-soft: var(--la-success-soft-light);
+
+  --scrollbar-thumb: var(--la-scrollbar-thumb-light);
+  --scrollbar-track: transparent;
+
+  --shadow-card: var(--la-shadow-card-light);
+  --shadow-float: var(--la-shadow-float-light);
+
+  /* Legacy aliases kept for compatibility */
+  --accent-color: var(--accent);
+  --surface-bg: var(--surface-canvas);
+  --panel-bg: var(--surface-card);
+  --text-muted: var(--text-secondary);
+  --border-subtle: var(--border-hairline);
+
+  /* Spacing scale (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Corner radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Layout metrics */
+  --sidebar-width: 236px;
+  --header-height: 56px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 140ms;
+  --dur-medium: 200ms;
+
+  /* Typography */
+  --font-ui: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans",
+    "Yu Gothic UI", "Noto Sans JP", system-ui, -apple-system, sans-serif;
+
+  accent-color: var(--accent);
+}
+
+/* Reflect explicit <meta name="color-scheme"> overrides into CSS color-scheme */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --surface-canvas: var(--la-canvas-dark);
+    --surface-sidebar: var(--la-sidebar-dark);
+    --surface-card: var(--la-card-dark);
+    --surface-elevated: var(--la-elevated-dark);
+    --surface-subtle: var(--la-subtle-dark);
+    --surface-hover: var(--la-hover-dark);
+    --border-hairline: var(--la-border-hairline-dark);
+    --border-strong: var(--la-border-strong-dark);
+    --text-primary: var(--la-text-primary-dark);
+    --text-secondary: var(--la-text-secondary-dark);
+    --text-tertiary: var(--la-text-tertiary-dark);
+    --accent: var(--la-accent-dark);
+    --accent-hover: var(--la-accent-hover-dark);
+    --accent-soft: var(--la-accent-soft-dark);
+    --accent-border: var(--la-accent-border-dark);
+    --danger: var(--la-danger-dark);
+    --danger-soft: var(--la-danger-soft-dark);
+    --success: var(--la-success-dark);
+    --success-soft: var(--la-success-soft-dark);
+    --scrollbar-thumb: var(--la-scrollbar-thumb-dark);
+    --shadow-card: var(--la-shadow-card-dark);
+    --shadow-float: var(--la-shadow-float-dark);
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --shadow-card: var(--la-shadow-card-dark);
+  --shadow-float: var(--la-shadow-float-dark);
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --surface-canvas: light-dark(var(--la-canvas-light), var(--la-canvas-dark));
+    --surface-sidebar: light-dark(var(--la-sidebar-light), var(--la-sidebar-dark));
+    --surface-card: light-dark(var(--la-card-light), var(--la-card-dark));
+    --surface-elevated: light-dark(var(--la-elevated-light), var(--la-elevated-dark));
+    --surface-subtle: light-dark(var(--la-subtle-light), var(--la-subtle-dark));
+    --surface-hover: light-dark(var(--la-hover-light), var(--la-hover-dark));
+    --border-hairline: light-dark(var(--la-border-hairline-light), var(--la-border-hairline-dark));
+    --border-strong: light-dark(var(--la-border-strong-light), var(--la-border-strong-dark));
+    --text-primary: light-dark(var(--la-text-primary-light), var(--la-text-primary-dark));
+    --text-secondary: light-dark(var(--la-text-secondary-light), var(--la-text-secondary-dark));
+    --text-tertiary: light-dark(var(--la-text-tertiary-light), var(--la-text-tertiary-dark));
+    --accent: light-dark(var(--la-accent-light), var(--la-accent-dark));
+    --accent-hover: light-dark(var(--la-accent-hover-light), var(--la-accent-hover-dark));
+    --accent-soft: light-dark(var(--la-accent-soft-light), var(--la-accent-soft-dark));
+    --accent-border: light-dark(var(--la-accent-border-light), var(--la-accent-border-dark));
+    --danger: light-dark(var(--la-danger-light), var(--la-danger-dark));
+    --danger-soft: light-dark(var(--la-danger-soft-light), var(--la-danger-soft-dark));
+    --success: light-dark(var(--la-success-light), var(--la-success-dark));
+    --success-soft: light-dark(var(--la-success-soft-light), var(--la-success-soft-dark));
+    --scrollbar-thumb: light-dark(var(--la-scrollbar-thumb-light), var(--la-scrollbar-thumb-dark));
+  }
+}

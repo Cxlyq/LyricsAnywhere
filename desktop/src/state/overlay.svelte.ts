@@ -10,7 +10,38 @@ import {
   type DesktopEvent,
   type DesktopUiSettings,
   type OverlayWindowState,
+  type ThemeMode,
 } from "../types/desktop";
+
+/**
+ * Applies a theme preference (`"system"` | `"light"` | `"dark"`) to `<meta name="color-scheme">`
+ * and mirrors it to `localStorage` for zero-FOUC startup on the Main window.
+ */
+export function applyThemeMode(mode: ThemeMode | undefined): void {
+  if (typeof document === "undefined") return;
+  if (document.documentElement.classList.contains("overlay-root")) {
+    return;
+  }
+
+  const normalized: ThemeMode =
+    mode === "light" || mode === "dark" || mode === "system" ? mode : "system";
+  const metaContent = normalized === "system" ? "light dark" : normalized;
+
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (meta) {
+    meta.content = metaContent;
+  }
+
+  try {
+    if (normalized === "system") {
+      localStorage.removeItem("color-scheme");
+    } else {
+      localStorage.setItem("color-scheme", normalized);
+    }
+  } catch {
+    // Ignore storage access restrictions.
+  }
+}
 
 class OverlayStore {
   capabilities = $state<DesktopCapabilities>({
@@ -33,6 +64,7 @@ class OverlayStore {
     this.windowState = { ...state.overlay };
     this.uiSettings = { ...state.uiSettings };
     i18n.setPreference(this.uiSettings.uiLocale);
+    applyThemeMode(this.uiSettings.themeMode);
   }
 
   handleDesktopEvent(evt: DesktopEvent): void {
@@ -41,6 +73,7 @@ class OverlayStore {
     } else if (evt.event === "uiSettingsChanged") {
       this.uiSettings = { ...evt.payload };
       i18n.setPreference(this.uiSettings.uiLocale);
+      applyThemeMode(this.uiSettings.themeMode);
     }
   }
 }

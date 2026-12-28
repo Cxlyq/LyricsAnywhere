@@ -60,6 +60,12 @@ export const en = {
 
   // Appearance & Window Behavior tab
   "appearance.title": "Floating Overlay Appearance",
+  "appearance.generalSection": "App Appearance & Behavior",
+  "appearance.overlaySection": "Floating Overlay Style",
+  "appearance.themeMode": "Color Theme",
+  "appearance.themeMode.system": "Follow System",
+  "appearance.themeMode.light": "Light",
+  "appearance.themeMode.dark": "Dark",
   "appearance.uiLanguage": "Interface Language",
   "appearance.uiLanguage.system": "Follow System",
   "appearance.uiLanguage.zhCN": "简体中文",
@@ -67,6 +73,9 @@ export const en = {
   "appearance.uiLanguage.en": "English",
   "appearance.uiLanguageHint":
     "Controls menus, buttons, and system tray labels independently of lyrics translation language.",
+  "appearance.layoutMode": "Overlay Line Layout",
+  "appearance.layoutMode.doubleLine": "Double Line (Active + Next preview)",
+  "appearance.layoutMode.singleLine": "Single Line (Minimal)",
   "appearance.showFurigana": "Show Japanese Furigana (Ruby)",
   "appearance.showRomaji": "Show Romaji",
   "appearance.showTranslation": "Show Translation",
@@ -78,6 +87,11 @@ export const en = {
   "appearance.closeBehavior.hideToTray":
     "Minimize to System Tray (keep floating lyrics)",
   "appearance.closeBehavior.quit": "Quit Application Completely",
+  "toast.regionLabel": "Notifications",
+  "lyrics.statusPlaying": "Playing",
+  "lyrics.statusPaused": "Paused",
+  "lyrics.statusStopped": "Idle",
+  "lyrics.autoFollow": "Follow Active Line",
 
   // Network, Annotator, LLM & Translator tab
   "network.proxyTitle": "Global Network Proxy",

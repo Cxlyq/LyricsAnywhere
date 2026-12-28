@@ -1,59 +1,26 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
-:root {
-  --brand-accent-light: #4f46e5;
-  --brand-accent-dark: #818cf8;
-  --surface-light: #f8fafc;
-  --surface-dark: #0f172a;
-  --panel-light: #ffffff;
-  --panel-dark: #1e293b;
-  --text-light: #0f172a;
-  --text-dark: #f1f5f9;
-  --muted-light: #475569;
-  --muted-dark: #94a3b8;
-  --border-light: #e2e8f0;
-  --border-dark: #334155;
-
-  --accent-color: var(--brand-accent-light);
-  --surface-bg: var(--surface-light);
-  --panel-bg: var(--panel-light);
-  --text-primary: var(--text-light);
-  --text-muted: var(--muted-light);
-  --border-subtle: var(--border-light);
-
-  color-scheme: light dark;
-  accent-color: var(--accent-color);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --accent-color: var(--brand-accent-dark);
-    --surface-bg: var(--surface-dark);
-    --panel-bg: var(--panel-dark);
-    --text-primary: var(--text-dark);
-    --text-muted: var(--muted-dark);
-    --border-subtle: var(--border-dark);
-  }
-}
-
-@supports (color: light-dark(white, black)) {
-  :root {
-    --accent-color: light-dark(var(--brand-accent-light), var(--brand-accent-dark));
-    --surface-bg: light-dark(var(--surface-light), var(--surface-dark));
-    --panel-bg: light-dark(var(--panel-light), var(--panel-dark));
-    --text-primary: light-dark(var(--text-light), var(--text-dark));
-    --text-muted: light-dark(var(--muted-light), var(--muted-dark));
-    --border-subtle: light-dark(var(--border-light), var(--border-dark));
-  }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans JP", sans-serif;
-  background-color: var(--surface-bg);
+  height: 100%;
+  font-family: var(--font-ui);
+  background-color: var(--surface-canvas);
   color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  height: 100%;
 }
 
 /* Transparent frameless overlay root */
@@ -65,6 +32,92 @@ body.overlay-body {
   color-scheme: dark;
 }
 
+/* Consistent accessible focus outline */
+:where(button, input, select, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Native form control polish */
+input[type="text"],
+input[type="password"],
+input[type="number"],
+select {
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: var(--text-primary);
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.7rem;
+  min-height: 36px;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+input[type="text"]:hover,
+input[type="password"]:hover,
+input[type="number"]:hover,
+select:hover {
+  border-color: var(--accent-border);
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="number"]:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  background-color: var(--surface-card);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+input[type="range"] {
+  width: 100%;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border-hairline);
+  margin: var(--space-2) 0;
+}
+
+/* Standard thin scrollbars for internal scroll panes */
+.la-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .la-scroll {
+    scrollbar-width: auto;
+  }
+
+  .la-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .la-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  .la-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
 ruby {
   ruby-position: over;
 }
@@ -73,4 +126,15 @@ rt {
   font-weight: 500;
   letter-spacing: 0.02em;
   user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

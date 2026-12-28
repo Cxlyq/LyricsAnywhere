@@ -1,9 +1,13 @@
 <script lang="ts">
   import { getDesktopBridge } from "../../bridge/client";
+  import ToastHost, {
+    type ToastItem,
+    type ToastTone,
+  } from "../../components/ToastHost.svelte";
   import { i18n } from "../../i18n/index.svelte";
   import { assetsStore } from "../../state/assets.svelte";
   import { explainerStore } from "../../state/explainer.svelte";
-  import { overlayStore } from "../../state/overlay.svelte";
+  import { applyThemeMode, overlayStore } from "../../state/overlay.svelte";
   import { playbackStore } from "../../state/playback.svelte";
   import type {
     CacheScope,
@@ -19,6 +23,7 @@
     CloseBehavior,
     CoreSettingsView,
     DesktopUiSettings,
+    ThemeMode,
     UiLocalePreference,
   } from "../../types/desktop";
 
@@ -30,7 +35,17 @@
   let activeTab = $state<TabId>("lyrics");
   let coreSettings = $state<CoreSettingsView | null>(null);
   let connectivityMsg = $state<string>("");
-  let statusBanner = $state<string>("");
+  let connectivityTone = $state<"idle" | "ok" | "err">("idle");
+
+  // Floating toast queue (replaces layout-shifting top banner)
+  let toasts = $state<ToastItem[]>([]);
+  let toastSeq = 0;
+  let toastPaused = $state(false);
+
+  // Independent lyrics list scroll container & auto-follow state
+  let lyricScrollEl = $state<HTMLDivElement | null>(null);
+  let autoFollowActive = $state(true);
+  let lastAutoScrolledKey = "";
 
   // Network & Annotator form state
   let proxyMode = $state<ProxyConfig["mode"]>("system");
@@ -44,7 +59,7 @@
   let preferredDictionaryId = $state<string | undefined>(undefined);
   let idleUnloadSecs = $state<number>(300);
 
-  // LLM Profile form state (secrets stored in Windows Credential Manager)
+  // LLM Profile form state (secrets stored in OS Credential Manager)
   let llmKind = $state<LlmKind>("openAiCompatible");
   let llmBaseUrl = $state<string>("https://api.openai.com/v1");
   let llmModel = $state<string>("gpt-4.1-mini");
@@ -61,6 +76,64 @@
   let searchKeyword = $state<string>("");
   let searchCandidates = $state<LyricsSearchCandidate[]>([]);
   let isSearching = $state<boolean>(false);
+
+  let playbackStatus = $derived(playbackStore.syncSnapshot?.status ?? "stopped");
+  let activeLineIndex = $derived(playbackStore.syncSnapshot?.activeLineIndex);
+  let currentTabTitle = $derived(
+    activeTab === "lyrics"
+      ? i18n.t("nav.lyrics")
+      : activeTab === "appearance"
+        ? i18n.t("nav.appearance")
+        : activeTab === "network"
+          ? i18n.t("nav.network")
+          : i18n.t("nav.assets"),
+  );
+
+  function pushToast(message: string, tone: ToastTone = "info"): void {
+    const id = ++toastSeq;
+    toasts = [...toasts.slice(-2), { id, message, tone }];
+  }
+
+  function dismissToast(id: number): void {
+    toasts = toasts.filter((item) => item.id !== id);
+  }
+
+  // Auto-dismiss oldest toast after 4.5s unless hovered or keyboard-focused
+  $effect(() => {
+    if (toasts.length === 0 || toastPaused) return;
+    const oldestId = toasts[0].id;
+    const timer = window.setTimeout(() => {
+      dismissToast(oldestId);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  });
+
+  // Smoothly auto-center active lyric line inside its independent scroll container
+  $effect(() => {
+    if (activeTab !== "lyrics" || !autoFollowActive) return;
+    const idx = activeLineIndex;
+    const trackKey = playbackStore.activeTrackFingerprint ?? "";
+    const container = lyricScrollEl;
+    if (idx === undefined || !container) return;
+
+    const scrollKey = `${trackKey}:${idx}`;
+    if (scrollKey === lastAutoScrolledKey) return;
+    lastAutoScrolledKey = scrollKey;
+
+    const target = container.querySelector<HTMLElement>(`[data-line-index="${idx}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+
+  function scrollToActiveLine(): void {
+    autoFollowActive = true;
+    const idx = activeLineIndex;
+    const container = lyricScrollEl;
+    if (idx === undefined || !container) return;
+    const target = container.querySelector<HTMLElement>(`[data-line-index="${idx}"]`);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
@@ -202,7 +275,10 @@
         artist: playbackStore.activeTrack?.artist,
       });
     } catch (err) {
-      statusBanner = i18n.t("banner.manualSearchFailed", { error: i18n.tError(err) });
+      pushToast(
+        i18n.t("banner.manualSearchFailed", { error: i18n.tError(err) }),
+        "error",
+      );
     } finally {
       isSearching = false;
     }
@@ -217,12 +293,18 @@
         candidate.candidateId,
       );
       searchCandidates = [];
-      statusBanner = i18n.t("banner.selectedLyrics", {
-        title: candidate.title,
-        artist: candidate.artist,
-      });
+      pushToast(
+        i18n.t("banner.selectedLyrics", {
+          title: candidate.title,
+          artist: candidate.artist,
+        }),
+        "success",
+      );
     } catch (err) {
-      statusBanner = i18n.t("banner.bindLyricsFailed", { error: i18n.tError(err) });
+      pushToast(
+        i18n.t("banner.bindLyricsFailed", { error: i18n.tError(err) }),
+        "error",
+      );
     }
   }
 
@@ -230,6 +312,9 @@
     const next: DesktopUiSettings = { ...overlayStore.uiSettings, ...patch };
     if (patch.uiLocale) {
       i18n.setPreference(patch.uiLocale);
+    }
+    if (patch.themeMode) {
+      applyThemeMode(patch.themeMode);
     }
     await bridge.updateUiSettings(next);
   }
@@ -258,22 +343,26 @@
     try {
       await bridge.updateNetworkConfig(nextCfg);
       hydrateSettingsForm(await bridge.getCoreSettingsView());
-      statusBanner = i18n.t("banner.proxySaved");
+      pushToast(i18n.t("banner.proxySaved"), "success");
       return true;
     } catch (err) {
+      connectivityTone = "err";
       connectivityMsg = i18n.t("network.invalidProxy", { error: i18n.tError(err) });
       return false;
     }
   }
 
   async function probeProxy(): Promise<void> {
+    connectivityTone = "idle";
     connectivityMsg = i18n.t("network.testingProxy");
     const saved = await saveProxy();
     if (!saved) return;
     try {
       const latency = await bridge.testConnectivity("https://lrclib.net");
+      connectivityTone = "ok";
       connectivityMsg = i18n.t("network.connectedIn", { ms: latency });
     } catch (err) {
+      connectivityTone = "err";
       connectivityMsg = i18n.t("network.probeFailed", { error: i18n.tError(err) });
     }
   }
@@ -302,7 +391,7 @@
       idleUnloadSecs: Number(nextIdle),
     });
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = i18n.t("banner.annotatorSaved");
+    pushToast(i18n.t("banner.annotatorSaved"), "success");
   }
 
   async function saveLlmProfile(): Promise<void> {
@@ -323,7 +412,7 @@
     );
     llmApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = i18n.t("banner.llmSaved");
+    pushToast(i18n.t("banner.llmSaved"), "success");
   }
 
   async function saveTranslator(): Promise<void> {
@@ -355,13 +444,13 @@
     await bridge.saveActiveTranslator(config, targetLang.trim() || "zh-CN");
     translatorApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = i18n.t("banner.translatorSaved");
+    pushToast(i18n.t("banner.translatorSaved"), "success");
   }
 
   async function handleClearCache(scope: CacheScope): Promise<void> {
     await bridge.clearCache(scope);
     assetsStore.setStorageStats(await bridge.getStorageStats());
-    statusBanner = i18n.t("banner.cacheCleared", { scope });
+    pushToast(i18n.t("banner.cacheCleared", { scope }), "success");
   }
 
   async function runAssetAction(
@@ -371,819 +460,1449 @@
     try {
       await action();
       assetsStore.setStorageStats(await bridge.getStorageStats());
-      statusBanner = i18n.t("banner.actionCompleted", { action: label });
+      pushToast(i18n.t("banner.actionCompleted", { action: label }), "success");
     } catch (err) {
-      statusBanner = i18n.t("banner.actionFailed", {
-        action: label,
-        error: i18n.tError(err),
-      });
+      pushToast(
+        i18n.t("banner.actionFailed", {
+          action: label,
+          error: i18n.tError(err),
+        }),
+        "error",
+      );
     }
   }
 </script>
 
-<div class="dashboard">
+<div class="app-shell">
+  <!-- Fixed Left Navigation Sidebar (collapses to 68px Icon Rail on narrow viewports) -->
   <aside class="sidebar">
     <div class="brand">
-      <h1>{i18n.t("app.name")}</h1>
-      <span class="badge">
-        {overlayStore.capabilities.platform.toUpperCase()} · {bridge.isMock ? "MOCK" : "TAURI"}
-      </span>
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+          <path
+            d="M4 14v-4m4 7V7m4 11V6m4 9V9m4 5v-4"
+            stroke="currentColor"
+            stroke-width="2.1"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <h1>{i18n.t("app.name")}</h1>
+        <span class="env-pill">
+          {overlayStore.capabilities.platform.toUpperCase()} · {bridge.isMock ? "MOCK" : "TAURI"}
+        </span>
+      </div>
     </div>
 
-    <nav class="nav-list" aria-label={i18n.t("nav.ariaLabel")}>
+    <nav class="nav-list la-scroll" aria-label={i18n.t("nav.ariaLabel")}>
       <button
         type="button"
         class={["nav-item", { active: activeTab === "lyrics" }]}
+        title={i18n.t("nav.lyrics")}
+        aria-label={i18n.t("nav.lyrics")}
         onclick={() => (activeTab = "lyrics")}
       >
-        {i18n.t("nav.lyrics")}
+        <svg class="nav-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+          <path
+            d="M4 6h12M4 10h9M4 14h6m5-2.5 1.8 1.8m0-1.8L15 13.3"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span class="nav-label">{i18n.t("nav.lyrics")}</span>
       </button>
+
       <button
         type="button"
         class={["nav-item", { active: activeTab === "appearance" }]}
+        title={i18n.t("nav.appearance")}
+        aria-label={i18n.t("nav.appearance")}
         onclick={() => (activeTab = "appearance")}
       >
-        {i18n.t("nav.appearance")}
+        <svg class="nav-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+          <rect
+            x="3"
+            y="4"
+            width="14"
+            height="12"
+            rx="2.5"
+            stroke="currentColor"
+            stroke-width="1.6"
+          />
+          <path d="M6.5 11.5h7M8 8.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+        <span class="nav-label">{i18n.t("nav.appearance")}</span>
       </button>
+
       <button
         type="button"
         class={["nav-item", { active: activeTab === "network" }]}
+        title={i18n.t("nav.network")}
+        aria-label={i18n.t("nav.network")}
         onclick={() => (activeTab = "network")}
       >
-        {i18n.t("nav.network")}
+        <svg class="nav-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.8" stroke="currentColor" stroke-width="1.6" />
+          <path
+            d="M3.6 10h12.8M10 3.2c1.9 2 1.9 11.6 0 13.6M10 3.2c-1.9 2-1.9 11.6 0 13.6"
+            stroke="currentColor"
+            stroke-width="1.4"
+          />
+        </svg>
+        <span class="nav-label">{i18n.t("nav.network")}</span>
       </button>
+
       <button
         type="button"
         class={["nav-item", { active: activeTab === "assets" }]}
+        title={i18n.t("nav.assets")}
+        aria-label={i18n.t("nav.assets")}
         onclick={() => (activeTab = "assets")}
       >
-        {i18n.t("nav.assets")}
+        <svg class="nav-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+          <path
+            d="M4.5 5.2A2.2 2.2 0 0 1 6.7 3h8.8v14H6.7a2.2 2.2 0 0 1-2.2-2.2V5.2Z"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          />
+          <path d="M7.5 7h5M7.5 10h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <span class="nav-label">{i18n.t("nav.assets")}</span>
       </button>
     </nav>
 
     <div class="sidebar-footer">
       <button
         type="button"
-        class="btn-secondary"
-        onclick={() => void bridge.setOverlayLocked(!overlayStore.windowState.locked)}
-      >
-        {overlayStore.windowState.locked
+        class={["dock-btn", { active: overlayStore.windowState.locked }]}
+        title={overlayStore.windowState.locked
           ? i18n.t("sidebar.unlockOverlay")
           : i18n.t("sidebar.lockOverlay")}
+        aria-label={overlayStore.windowState.locked
+          ? i18n.t("sidebar.unlockOverlay")
+          : i18n.t("sidebar.lockOverlay")}
+        onclick={() => void bridge.setOverlayLocked(!overlayStore.windowState.locked)}
+      >
+        <svg class="nav-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+          <rect x="4.5" y="9" width="11" height="7.5" rx="2" stroke="currentColor" stroke-width="1.6" />
+          <path
+            d={overlayStore.windowState.locked
+              ? "M7 9V6.8a3 3 0 0 1 6 0V9"
+              : "M7 9V6.8a3 3 0 0 1 5.7-1.2"}
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span class="nav-label">
+          {overlayStore.windowState.locked
+            ? i18n.t("sidebar.unlockOverlay")
+            : i18n.t("sidebar.lockOverlay")}
+        </span>
       </button>
+
       <button
         type="button"
-        class="btn-secondary"
-        onclick={() => void bridge.setOverlayVisible(!overlayStore.windowState.visible)}
-      >
-        {overlayStore.windowState.visible
+        class="dock-btn"
+        title={overlayStore.windowState.visible
           ? i18n.t("sidebar.hideOverlay")
           : i18n.t("sidebar.showOverlay")}
-      </button>
-      <button
-        type="button"
-        class="btn-danger"
-        title={i18n.t("sidebar.quitTitle")}
-        onclick={() => void bridge.quitApp()}
+        aria-label={overlayStore.windowState.visible
+          ? i18n.t("sidebar.hideOverlay")
+          : i18n.t("sidebar.showOverlay")}
+        onclick={() => void bridge.setOverlayVisible(!overlayStore.windowState.visible)}
       >
-        {i18n.t("sidebar.quit")}
+        <svg class="nav-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+          <path
+            d="M2.5 10s2.8-4.8 7.5-4.8S17.5 10 17.5 10s-2.8 4.8-7.5 4.8S2.5 10 2.5 10Z"
+            stroke="currentColor"
+            stroke-width="1.6"
+          />
+          <circle cx="10" cy="10" r="2.1" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+        <span class="nav-label">
+          {overlayStore.windowState.visible
+            ? i18n.t("sidebar.hideOverlay")
+            : i18n.t("sidebar.showOverlay")}
+        </span>
       </button>
+
       {#if bridge.isMock && bridge.mockControls}
+        <div class="sidebar-divider"></div>
         <button
           type="button"
-          class="btn-secondary"
+          class="dock-btn"
+          title={i18n.t("sidebar.mockPlayPause")}
           onclick={() => bridge.mockControls?.togglePlayPause()}
         >
-          {i18n.t("sidebar.mockPlayPause")}
+          <span class="nav-label">{i18n.t("sidebar.mockPlayPause")}</span>
         </button>
         <button
           type="button"
-          class="btn-secondary"
+          class="dock-btn"
+          title={i18n.t("sidebar.mockNextTrack")}
           onclick={() => bridge.mockControls?.nextTrack()}
         >
-          {i18n.t("sidebar.mockNextTrack")}
+          <span class="nav-label">{i18n.t("sidebar.mockNextTrack")}</span>
         </button>
       {/if}
+
+      <div class="sidebar-divider"></div>
+
+      <button
+        type="button"
+        class="dock-btn danger"
+        title={i18n.t("sidebar.quitTitle")}
+        aria-label={i18n.t("sidebar.quit")}
+        onclick={() => void bridge.quitApp()}
+      >
+        <svg class="nav-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+          <path
+            d="M10 3.2v6.2M6.2 5.4a6 6 0 1 0 7.6 0"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span class="nav-label">{i18n.t("sidebar.quit")}</span>
+      </button>
     </div>
   </aside>
 
-  <main class="content">
-    {#if statusBanner}
-      <div class="banner" role="status">
-        <span>{statusBanner}</span>
-        <button type="button" class="link-btn" onclick={() => (statusBanner = "")}>
-          {i18n.t("common.dismiss")}
-        </button>
+  <!-- Right Workspace Column: Fixed Top Context Header + Independently Scrollable Body -->
+  <div class="workspace-col">
+    <header class="topbar">
+      <div class="topbar-title-group">
+        <h2 class="page-title">{currentTabTitle}</h2>
       </div>
-    {/if}
 
-    {#if activeTab === "lyrics"}
-      <section class="split-view">
-        <div class="panel">
-          <header class="panel-header">
-            <div>
-              <h2>{playbackStore.activeTrack?.title ?? i18n.t("lyrics.noActiveTrack")}</h2>
-              <p class="muted">
-                {playbackStore.activeTrack?.artist ?? i18n.t("lyrics.startPlayingHint")}
-              </p>
-            </div>
-            <div class="inline-actions">
-              <button
-                type="button"
-                class="btn-secondary"
-                onclick={() => void bridge.adjustOffset(-200)}
-              >
-                {i18n.t("lyrics.offsetEarlier")}
-              </button>
-              <span class="muted">
-                {i18n.t("lyrics.offsetMs", { ms: playbackStore.syncSnapshot?.appliedOffsetMs ?? 0 })}
-              </span>
-              <button
-                type="button"
-                class="btn-secondary"
-                onclick={() => void bridge.adjustOffset(200)}
-              >
-                {i18n.t("lyrics.offsetLater")}
-              </button>
-              {#if playbackStore.activeTrack}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  onclick={() => void bridge.refetchLyrics(true)}
-                >
-                  {i18n.t("lyrics.refetch")}
-                </button>
-              {/if}
-            </div>
-          </header>
+      <div class="now-playing-pill">
+        <span class={["status-dot", { playing: playbackStatus === "playing" }]}></span>
+        {#if playbackStore.activeTrack}
+          <span class="np-text">
+            <strong>{playbackStore.activeTrack.title}</strong>
+            <span class="np-sep">—</span>
+            <span class="np-artist">{playbackStore.activeTrack.artist}</span>
+          </span>
+        {:else}
+          <span class="np-idle">
+            {playbackStatus === "playing"
+              ? i18n.t("lyrics.statusPlaying")
+              : playbackStatus === "paused"
+                ? i18n.t("lyrics.statusPaused")
+                : i18n.t("lyrics.statusStopped")}
+          </span>
+        {/if}
+      </div>
+    </header>
 
-          {#if playbackStore.activeTrack}
-            <div class="search-row">
-              <input
-                type="text"
-                bind:value={searchKeyword}
-                placeholder={i18n.t("lyrics.manualSearchPlaceholder")}
-              />
-              <button
-                type="button"
-                class="btn-secondary"
-                disabled={isSearching}
-                onclick={() => void runManualSearch()}
-              >
-                {isSearching ? i18n.t("common.searching") : i18n.t("common.search")}
-              </button>
-            </div>
-          {/if}
+    <main class="workspace-body">
+      {#if activeTab === "lyrics"}
+        <section class="split-view">
+          <!-- Left Pane: Track Controls + Independent Scrollable Lyric Stream -->
+          <div class="pane lyrics-pane">
+            <div class="pane-head">
+              <div class="track-meta">
+                <h3>{playbackStore.activeTrack?.title ?? i18n.t("lyrics.noActiveTrack")}</h3>
+                <p class="muted">
+                  {playbackStore.activeTrack?.artist ?? i18n.t("lyrics.startPlayingHint")}
+                </p>
+              </div>
 
-          {#if searchCandidates.length > 0}
-            <div class="candidate-list">
-              {#each searchCandidates as cand (cand.candidateId)}
-                <button
-                  type="button"
-                  class="lyric-row"
-                  onclick={() => void bindCandidate(cand)}
-                >
-                  <span class="lyric-main">
-                    {cand.title} — {cand.artist}
-                    <span class="badge">
-                      {cand.isSynced ? i18n.t("common.synced") : i18n.t("common.plain")}
-                    </span>
-                  </span>
-                  <span class="lyric-sub">{cand.album ?? cand.sourceProvider}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-
-          {#if playbackStore.lyrics}
-            <ul class="lyric-list">
-              {#each playbackStore.lyrics.lines as line (line.index)}
-                <li>
+              <div class="pane-actions">
+                <div class="pill-segment">
                   <button
                     type="button"
-                    class={[
-                      "lyric-row",
-                      { current: playbackStore.syncSnapshot?.activeLineIndex === line.index },
-                    ]}
-                    onclick={() => void requestExplain(line)}
+                    class="pill-seg-btn"
+                    onclick={() => void bridge.adjustOffset(-200)}
                   >
-                    <span class="lyric-main">{line.text}</span>
-                    {#if playbackStore.translationByLine.get(line.index)}
-                      <span class="lyric-sub">{playbackStore.translationByLine.get(line.index)}</span>
-                    {/if}
+                    {i18n.t("lyrics.offsetEarlier")}
                   </button>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="muted">{i18n.t("lyrics.emptyHint")}</p>
-          {/if}
-        </div>
+                  <span class="pill-seg-value">
+                    {i18n.t("lyrics.offsetMs", {
+                      ms: playbackStore.syncSnapshot?.appliedOffsetMs ?? 0,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    class="pill-seg-btn"
+                    onclick={() => void bridge.adjustOffset(200)}
+                  >
+                    {i18n.t("lyrics.offsetLater")}
+                  </button>
+                </div>
 
-        <div class="panel">
-          <header class="panel-header">
-            <h2>{i18n.t("explainer.title")}</h2>
-            {#if explainerStore.isStreaming && explainerStore.activeRequestId}
-              <button
-                type="button"
-                class="btn-secondary"
-                onclick={() => void bridge.cancelExplain(explainerStore.activeRequestId!)}
-              >
-                {i18n.t("common.cancel")}
-              </button>
-            {/if}
-          </header>
-
-          {#if explainerStore.error}
-            <p class="error-text">{i18n.tError(explainerStore.error)}</p>
-          {:else if explainerStore.explanation}
-            <div class="explain-card">
-              <p>
-                <strong>{i18n.t("explainer.literal")}:</strong>
-                {explainerStore.explanation.literalTranslation}
-              </p>
-              <p>
-                <strong>{i18n.t("explainer.idiomatic")}:</strong>
-                {explainerStore.explanation.idiomaticTranslation}
-              </p>
-
-              {#if explainerStore.explanation.vocabulary.length > 0}
-                <h3>{i18n.t("explainer.vocabulary")}</h3>
-                <ul>
-                  {#each explainerStore.explanation.vocabulary as item (item.surface)}
-                    <li>
-                      <strong>{item.surface}</strong> ({item.reading}) — {item.meaning}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-
-              {#if explainerStore.explanation.grammarPoints.length > 0}
-                <h3>{i18n.t("explainer.grammar")}</h3>
-                <ul>
-                  {#each explainerStore.explanation.grammarPoints as gp (gp.pattern)}
-                    <li>
-                      <strong>{gp.pattern}</strong>
-                      {#if gp.jlptLevel}
-                        <span class="badge">{gp.jlptLevel}</span>
-                      {/if}
-                      : {gp.explanation}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-
-              {#if explainerStore.explanation.culturalNote}
-                <h3>{i18n.t("explainer.culturalNote")}</h3>
-                <p>{explainerStore.explanation.culturalNote}</p>
-              {/if}
-            </div>
-          {:else if explainerStore.streamingMarkdown}
-            <pre class="stream-box">{explainerStore.streamingMarkdown}</pre>
-          {:else}
-            <p class="muted">{i18n.t("explainer.emptyHint")}</p>
-          {/if}
-        </div>
-      </section>
-    {:else if activeTab === "appearance"}
-      <section class="panel form-stack">
-        <h2>{i18n.t("appearance.title")}</h2>
-        <label class="field">
-          <span>{i18n.t("appearance.uiLanguage")}</span>
-          <select
-            value={overlayStore.uiSettings.uiLocale}
-            onchange={(e) =>
-              void saveUiPatch({
-                uiLocale: e.currentTarget.value as UiLocalePreference,
-              })}
-          >
-            <option value="system">{i18n.t("appearance.uiLanguage.system")}</option>
-            <option value="zh-CN">{i18n.t("appearance.uiLanguage.zhCN")}</option>
-            <option value="ja">{i18n.t("appearance.uiLanguage.ja")}</option>
-            <option value="en">{i18n.t("appearance.uiLanguage.en")}</option>
-          </select>
-          <span class="muted">{i18n.t("appearance.uiLanguageHint")}</span>
-        </label>
-        <label class="checkbox-row">
-          <input
-            type="checkbox"
-            checked={overlayStore.uiSettings.showFurigana}
-            onchange={(e) => void saveUiPatch({ showFurigana: e.currentTarget.checked })}
-          />
-          <span>{i18n.t("appearance.showFurigana")}</span>
-        </label>
-        <label class="checkbox-row">
-          <input
-            type="checkbox"
-            checked={overlayStore.uiSettings.showRomaji}
-            onchange={(e) => void saveUiPatch({ showRomaji: e.currentTarget.checked })}
-          />
-          <span>{i18n.t("appearance.showRomaji")}</span>
-        </label>
-        <label class="checkbox-row">
-          <input
-            type="checkbox"
-            checked={overlayStore.uiSettings.showTranslation}
-            onchange={(e) => void saveUiPatch({ showTranslation: e.currentTarget.checked })}
-          />
-          <span>{i18n.t("appearance.showTranslation")}</span>
-        </label>
-        <label class="checkbox-row">
-          <input
-            type="checkbox"
-            checked={overlayStore.uiSettings.autoHideWhenPaused}
-            onchange={(e) => void saveUiPatch({ autoHideWhenPaused: e.currentTarget.checked })}
-          />
-          <span>{i18n.t("appearance.autoHideWhenPaused")}</span>
-        </label>
-        <label class="field">
-          <span>{i18n.t("appearance.fontSize", { size: overlayStore.uiSettings.fontSizePx })}</span>
-          <input
-            type="range"
-            min="18"
-            max="48"
-            value={overlayStore.uiSettings.fontSizePx}
-            oninput={(e) => void saveUiPatch({ fontSizePx: Number(e.currentTarget.value) })}
-          />
-        </label>
-        <label class="field">
-          <span>
-            {i18n.t("appearance.backgroundOpacity", {
-              percent: Math.round(overlayStore.uiSettings.backgroundOpacity * 100),
-            })}
-          </span>
-          <input
-            type="range"
-            min="0"
-            max="0.9"
-            step="0.05"
-            value={overlayStore.uiSettings.backgroundOpacity}
-            oninput={(e) => void saveUiPatch({ backgroundOpacity: Number(e.currentTarget.value) })}
-          />
-        </label>
-        <label class="field">
-          <span>
-            {i18n.t("appearance.unlockHotkey", { hotkey: overlayStore.uiSettings.unlockHotkey })}
-          </span>
-          <input
-            type="text"
-            value={overlayStore.uiSettings.unlockHotkey}
-            onchange={(e) => void saveUiPatch({ unlockHotkey: e.currentTarget.value.trim() })}
-            placeholder="Ctrl+Alt+L"
-          />
-        </label>
-        <label class="field">
-          <span>{i18n.t("appearance.closeBehavior")}</span>
-          <select
-            value={overlayStore.uiSettings.closeBehavior}
-            onchange={(e) =>
-              void saveUiPatch({
-                closeBehavior: e.currentTarget.value as CloseBehavior,
-              })}
-          >
-            <option value="hideToTray">{i18n.t("appearance.closeBehavior.hideToTray")}</option>
-            <option value="quit">{i18n.t("appearance.closeBehavior.quit")}</option>
-          </select>
-        </label>
-      </section>
-    {:else if activeTab === "network"}
-      <section class="panel form-stack">
-        <h2>{i18n.t("network.proxyTitle")}</h2>
-        <label class="field">
-          <span>{i18n.t("network.proxyMode")}</span>
-          <select bind:value={proxyMode}>
-            <option value="system">{i18n.t("network.proxyMode.system")}</option>
-            <option value="direct">{i18n.t("network.proxyMode.direct")}</option>
-            <option value="custom">{i18n.t("network.proxyMode.custom")}</option>
-          </select>
-        </label>
-
-        {#if proxyMode === "custom"}
-          <div class="inline-actions">
-            <select bind:value={proxyScheme}>
-              <option value="http">{i18n.t("network.proxyScheme.http")}</option>
-              <option value="socks5">{i18n.t("network.proxyScheme.socks5")}</option>
-              <option value="https">{i18n.t("network.proxyScheme.https")}</option>
-            </select>
-            <input type="text" bind:value={proxyHost} placeholder="127.0.0.1" />
-            <input type="number" bind:value={proxyPort} min="1" max="65535" />
-          </div>
-          <p class="muted">{i18n.t("network.proxyTip")}</p>
-        {/if}
-
-        <div class="inline-actions">
-          <button type="button" class="btn-primary" onclick={() => void saveProxy()}>
-            {i18n.t("network.saveProxy")}
-          </button>
-          <button type="button" class="btn-secondary" onclick={() => void probeProxy()}>
-            {i18n.t("network.testConnectivity")}
-          </button>
-          {#if connectivityMsg}
-            <span class="muted">{connectivityMsg}</span>
-          {/if}
-        </div>
-
-        <hr />
-
-        <h2>{i18n.t("network.annotatorTitle")}</h2>
-        <label class="field">
-          <span>{i18n.t("network.romajiStyle")}</span>
-          <select bind:value={romajiStyle}>
-            <option value="hepburn">{i18n.t("network.romajiStyle.hepburn")}</option>
-            <option value="kunrei">{i18n.t("network.romajiStyle.kunrei")}</option>
-          </select>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" bind:checked={enableLlmRefinement} />
-          <span>{i18n.t("network.enableLlmRefinement")}</span>
-        </label>
-        <div>
-          <button type="button" class="btn-primary" onclick={() => void saveAnnotator()}>
-            {i18n.t("network.applyAnnotator")}
-          </button>
-        </div>
-
-        <hr />
-
-        <h2>{i18n.t("network.llmTitle")}</h2>
-        <label class="field">
-          <span>{i18n.t("network.llmProtocol")}</span>
-          <select bind:value={llmKind}>
-            <option value="openAiCompatible">{i18n.t("network.llmProtocol.openAi")}</option>
-            <option value="geminiNative">{i18n.t("network.llmProtocol.gemini")}</option>
-            <option value="anthropic">{i18n.t("network.llmProtocol.anthropic")}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>{i18n.t("network.baseUrl")}</span>
-          <input type="text" bind:value={llmBaseUrl} placeholder="https://api.openai.com/v1" />
-        </label>
-        <label class="field">
-          <span>{i18n.t("network.model")}</span>
-          <input type="text" bind:value={llmModel} placeholder="gpt-4.1-mini / gemini-2.5-flash" />
-        </label>
-        <label class="field">
-          <span>
-            {i18n.t("network.apiKey")}
-            {#if llmKeyMasked}
-              <span class="badge">{i18n.t("network.apiKeyStored", { masked: llmKeyMasked })}</span>
-            {/if}
-          </span>
-          <input
-            type="password"
-            bind:value={llmApiKey}
-            placeholder={llmKeyMasked
-              ? i18n.t("network.apiKeyKeepPlaceholder")
-              : i18n.t("network.apiKeyEnterPlaceholder")}
-          />
-        </label>
-        <div>
-          <button type="button" class="btn-primary" onclick={() => void saveLlmProfile()}>
-            {i18n.t("network.saveLlm")}
-          </button>
-        </div>
-
-        <hr />
-
-        <h2>{i18n.t("network.translatorTitle")}</h2>
-        <label class="field">
-          <span>{i18n.t("network.translatorProvider")}</span>
-          <select bind:value={translatorMode}>
-            <option value="none">{i18n.t("network.translator.none")}</option>
-            <option value="llmBatch">{i18n.t("network.translator.llmBatch")}</option>
-            <option value="azure">{i18n.t("network.translator.azure")}</option>
-            <option value="google">{i18n.t("network.translator.google")}</option>
-            <option value="deepL">{i18n.t("network.translator.deepL")}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>{i18n.t("network.targetLang")}</span>
-          <input type="text" bind:value={targetLang} placeholder="zh-CN" />
-        </label>
-        {#if translatorMode === "azure"}
-          <label class="field">
-            <span>{i18n.t("network.azureRegion")}</span>
-            <input type="text" bind:value={translatorRegion} placeholder="eastasia" />
-          </label>
-        {/if}
-        {#if translatorMode === "azure" || translatorMode === "google" || translatorMode === "deepL"}
-          <label class="field">
-            <span>
-              {i18n.t("network.translatorApiKey")}
-              {#if translatorHasKey}
-                <span class="badge">{i18n.t("network.storedInKeychain")}</span>
-              {/if}
-            </span>
-            <input
-              type="password"
-              bind:value={translatorApiKey}
-              placeholder={translatorHasKey
-                ? i18n.t("network.apiKeyKeepPlaceholder")
-                : i18n.t("network.apiKeyEnterPlaceholder")}
-            />
-          </label>
-        {/if}
-        <div>
-          <button type="button" class="btn-primary" onclick={() => void saveTranslator()}>
-            {i18n.t("network.saveTranslator")}
-          </button>
-        </div>
-      </section>
-    {:else}
-      <section class="panel form-stack">
-        <h2>{i18n.t("assets.autoTitle")}</h2>
-        <p class="muted">{i18n.t("assets.autoDesc")}</p>
-        <label class="checkbox-row">
-          <input
-            type="checkbox"
-            checked={autoLoadOnJapaneseTrack}
-            onchange={(e) =>
-              void saveAnnotator({ autoLoadOnJapaneseTrack: e.currentTarget.checked })}
-          />
-          <span>{i18n.t("assets.autoLoadToggle")}</span>
-        </label>
-        <label class="field">
-          <span>{i18n.t("assets.idleUnloadLabel")}</span>
-          <select
-            value={idleUnloadSecs}
-            onchange={(e) =>
-              void saveAnnotator({ idleUnloadSecs: Number(e.currentTarget.value) })}
-          >
-            <option value={60}>{i18n.t("assets.idleUnload.60")}</option>
-            <option value={300}>{i18n.t("assets.idleUnload.300")}</option>
-            <option value={900}>{i18n.t("assets.idleUnload.900")}</option>
-            <option value={0}>{i18n.t("assets.idleUnload.0")}</option>
-          </select>
-        </label>
-
-        <hr />
-
-        <h2>{i18n.t("assets.dictionariesTitle")}</h2>
-        {#each assetsStore.items as asset (asset.id)}
-          <div class="asset-card">
-            <div>
-              <div class="inline-actions">
-                <strong>{i18n.tAssetName(asset)}</strong>
-                {#if preferredDictionaryId === asset.id || (!preferredDictionaryId && asset.id === "ja-ipadic-v1" && (asset.state.status === "installed" || asset.state.status === "loaded"))}
-                  <span class="badge">{i18n.t("common.default")}</span>
+                {#if playbackStore.activeTrack}
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    onclick={() => void bridge.refetchLyrics(true)}
+                  >
+                    {i18n.t("lyrics.refetch")}
+                  </button>
                 {/if}
               </div>
-              <p class="muted">{i18n.tAssetDescription(asset)}</p>
-              <span class="badge">
-                {#if asset.state.status === "loaded"}
-                  {i18n.t("assets.status.loaded")}
-                {:else if asset.state.status === "installed"}
-                  {i18n.t("assets.status.installed")}
-                {:else if asset.state.status === "loading"}
-                  {i18n.t("assets.status.loading")}
-                {:else if asset.state.status === "verifying"}
-                  {i18n.t("assets.status.verifying")}
-                {:else if asset.state.status === "downloading"}
-                  {i18n.t("assets.status.downloading")}
-                {:else if asset.state.status === "failed"}
-                  {i18n.t("assets.status.failed", { reason: asset.state.reason })}
-                {:else}
-                  {i18n.t("assets.status.notInstalled")}
-                {/if}
-              </span>
-              {#if assetsStore.progressById[asset.id]}
-                <p class="muted">
-                  {i18n.t("assets.downloadProgress", {
-                    downloaded: formatBytes(assetsStore.progressById[asset.id].downloadedBytes),
-                    total: assetsStore.progressById[asset.id].totalBytes
-                      ? ` / ${formatBytes(assetsStore.progressById[asset.id].totalBytes!)}`
-                      : "",
-                    speed: formatBytes(assetsStore.progressById[asset.id].speedBps),
-                  })}
-                </p>
-              {/if}
             </div>
-            <div class="inline-actions">
-              {#if asset.state.status === "notInstalled" || asset.state.status === "failed"}
-                <button
-                  type="button"
-                  class="btn-primary"
-                  onclick={() =>
-                    void runAssetAction(
-                      i18n.t("banner.actionDownload", { name: i18n.tAssetName(asset) }),
-                      () => bridge.downloadAsset(asset.id),
-                    )}
-                >
-                  {i18n.t("assets.downloadBtn", { size: formatBytes(asset.expectedBytes) })}
-                </button>
-              {:else if asset.state.status === "downloading"}
+
+            {#if playbackStore.activeTrack}
+              <div class="search-bar">
+                <input
+                  type="text"
+                  bind:value={searchKeyword}
+                  placeholder={i18n.t("lyrics.manualSearchPlaceholder")}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") void runManualSearch();
+                  }}
+                />
                 <button
                   type="button"
                   class="btn-secondary"
-                  onclick={() =>
-                    void runAssetAction(
-                      i18n.t("banner.actionCancelDownload", { name: i18n.tAssetName(asset) }),
-                      () => bridge.cancelAssetDownload(asset.id),
-                    )}
+                  disabled={isSearching}
+                  onclick={() => void runManualSearch()}
+                >
+                  {isSearching ? i18n.t("common.searching") : i18n.t("common.search")}
+                </button>
+              </div>
+            {/if}
+
+            {#if searchCandidates.length > 0}
+              <div class="candidate-drawer la-scroll">
+                {#each searchCandidates as cand (cand.candidateId)}
+                  <button
+                    type="button"
+                    class="candidate-row"
+                    onclick={() => void bindCandidate(cand)}
+                  >
+                    <span class="lyric-main">
+                      {cand.title} — {cand.artist}
+                      <span class="tag-pill">
+                        {cand.isSynced ? i18n.t("common.synced") : i18n.t("common.plain")}
+                      </span>
+                    </span>
+                    <span class="lyric-sub">{cand.album ?? cand.sourceProvider}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+
+            <div class="lyric-scroll-wrap">
+              <div
+                bind:this={lyricScrollEl}
+                class="pane-scroll la-scroll"
+                onwheel={() => {
+                  if (autoFollowActive) autoFollowActive = false;
+                }}
+              >
+                {#if playbackStore.lyrics}
+                  <ul class="lyric-list">
+                    {#each playbackStore.lyrics.lines as line (line.index)}
+                      <li data-line-index={line.index}>
+                        <button
+                          type="button"
+                          class={[
+                            "lyric-row",
+                            { current: activeLineIndex === line.index },
+                          ]}
+                          onclick={() => void requestExplain(line)}
+                        >
+                          <span class="lyric-main">{line.text}</span>
+                          {#if playbackStore.translationByLine.get(line.index)}
+                            <span class="lyric-sub">
+                              {playbackStore.translationByLine.get(line.index)}
+                            </span>
+                          {/if}
+                        </button>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <div class="empty-state">
+                    <p class="muted">{i18n.t("lyrics.emptyHint")}</p>
+                  </div>
+                {/if}
+              </div>
+
+              {#if !autoFollowActive && activeLineIndex !== undefined}
+                <button
+                  type="button"
+                  class="floating-follow-pill"
+                  onclick={scrollToActiveLine}
+                >
+                  {i18n.t("lyrics.autoFollow")}
+                </button>
+              {/if}
+            </div>
+          </div>
+
+          <!-- Right Pane: Independent Scrollable AI Line Explainer -->
+          <div class="pane explainer-pane">
+            <div class="pane-head">
+              <h3>{i18n.t("explainer.title")}</h3>
+              {#if explainerStore.isStreaming && explainerStore.activeRequestId}
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  onclick={() => void bridge.cancelExplain(explainerStore.activeRequestId!)}
                 >
                   {i18n.t("common.cancel")}
                 </button>
-              {:else if asset.state.status === "verifying" || asset.state.status === "loading"}
-                <span class="muted">{i18n.t("common.working")}</span>
-              {:else if asset.state.status === "installed" || asset.state.status === "loaded"}
-                {#if preferredDictionaryId !== asset.id}
-                  <button
-                    type="button"
-                    class="btn-primary"
-                    onclick={() =>
-                      void runAssetAction(
-                        i18n.t("banner.actionSetDefault", { name: i18n.tAssetName(asset) }),
-                        () => saveAnnotator({ preferredDictionaryId: asset.id }),
-                      )}
-                  >
-                    {i18n.t("assets.setDefaultBtn")}
-                  </button>
-                {/if}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  onclick={() =>
-                    void runAssetAction(
-                      i18n.t("banner.actionUninstall", { name: i18n.tAssetName(asset) }),
-                      () => bridge.uninstallAsset(asset.id),
-                    )}
-                >
-                  {i18n.t("assets.uninstallBtn")}
-                </button>
+              {/if}
+            </div>
+
+            <div class="pane-scroll la-scroll">
+              {#if explainerStore.error}
+                <div class="alert-error">{i18n.tError(explainerStore.error)}</div>
+              {:else if explainerStore.explanation}
+                <div class="explain-stack">
+                  <div class="explain-block">
+                    <span class="section-kicker">{i18n.t("explainer.literal")}</span>
+                    <p>{explainerStore.explanation.literalTranslation}</p>
+                  </div>
+                  <div class="explain-block accent">
+                    <span class="section-kicker">{i18n.t("explainer.idiomatic")}</span>
+                    <p>{explainerStore.explanation.idiomaticTranslation}</p>
+                  </div>
+
+                  {#if explainerStore.explanation.vocabulary.length > 0}
+                    <div class="explain-section">
+                      <h4>{i18n.t("explainer.vocabulary")}</h4>
+                      <ul class="detail-list">
+                        {#each explainerStore.explanation.vocabulary as item (item.surface)}
+                          <li>
+                            <div class="vocab-head">
+                              <strong>{item.surface}</strong>
+                              <span class="tag-pill">{item.reading}</span>
+                            </div>
+                            <span class="muted">{item.meaning}</span>
+                          </li>
+                        {/each}
+                      </ul>
+                    </div>
+                  {/if}
+
+                  {#if explainerStore.explanation.grammarPoints.length > 0}
+                    <div class="explain-section">
+                      <h4>{i18n.t("explainer.grammar")}</h4>
+                      <ul class="detail-list">
+                        {#each explainerStore.explanation.grammarPoints as gp (gp.pattern)}
+                          <li>
+                            <div class="vocab-head">
+                              <strong>{gp.pattern}</strong>
+                              {#if gp.jlptLevel}
+                                <span class="tag-pill accent">{gp.jlptLevel}</span>
+                              {/if}
+                            </div>
+                            <span class="muted">{gp.explanation}</span>
+                          </li>
+                        {/each}
+                      </ul>
+                    </div>
+                  {/if}
+
+                  {#if explainerStore.explanation.culturalNote}
+                    <div class="explain-block">
+                      <span class="section-kicker">{i18n.t("explainer.culturalNote")}</span>
+                      <p>{explainerStore.explanation.culturalNote}</p>
+                    </div>
+                  {/if}
+                </div>
+              {:else if explainerStore.streamingMarkdown}
+                <pre class="stream-box">{explainerStore.streamingMarkdown}</pre>
+              {:else}
+                <div class="empty-state">
+                  <p class="muted">{i18n.t("explainer.emptyHint")}</p>
+                </div>
               {/if}
             </div>
           </div>
-        {/each}
+        </section>
+      {:else if activeTab === "appearance"}
+        <div class="settings-scroll la-scroll">
+          <div class="settings-column">
+            <section class="card form-stack">
+              <h3>{i18n.t("appearance.generalSection")}</h3>
 
-        <details class="advanced-box">
-          <summary class="muted">{i18n.t("assets.advancedSummary")}</summary>
-          <div class="inline-actions" style:margin-top="0.6rem">
-            {#each assetsStore.items as asset (asset.id)}
-              {#if asset.state.status === "installed"}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  onclick={() =>
-                    void runAssetAction(
-                      i18n.t("banner.actionLoad", { name: i18n.tAssetName(asset) }),
-                      () => bridge.loadAsset(asset.id),
-                    )}
+              <div class="field">
+                <span class="field-label">{i18n.t("appearance.themeMode")}</span>
+                <div class="segmented-control" role="group" aria-label={i18n.t("appearance.themeMode")}>
+                  {#each ["system", "light", "dark"] as mode (mode)}
+                    <button
+                      type="button"
+                      class={[
+                        "segment-option",
+                        { active: overlayStore.uiSettings.themeMode === mode },
+                      ]}
+                      onclick={() => void saveUiPatch({ themeMode: mode as ThemeMode })}
+                    >
+                      {mode === "system"
+                        ? i18n.t("appearance.themeMode.system")
+                        : mode === "light"
+                          ? i18n.t("appearance.themeMode.light")
+                          : i18n.t("appearance.themeMode.dark")}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <label class="field">
+                <span class="field-label">{i18n.t("appearance.uiLanguage")}</span>
+                <select
+                  value={overlayStore.uiSettings.uiLocale}
+                  onchange={(e) =>
+                    void saveUiPatch({
+                      uiLocale: e.currentTarget.value as UiLocalePreference,
+                    })}
                 >
-                  {i18n.t("assets.preloadBtn", { id: asset.id })}
-                </button>
-              {:else if asset.state.status === "loaded"}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  onclick={() =>
-                    void runAssetAction(
-                      i18n.t("banner.actionRelease", { name: i18n.tAssetName(asset) }),
-                      () => bridge.unloadAsset(asset.id),
-                    )}
+                  <option value="system">{i18n.t("appearance.uiLanguage.system")}</option>
+                  <option value="zh-CN">{i18n.t("appearance.uiLanguage.zhCN")}</option>
+                  <option value="ja">{i18n.t("appearance.uiLanguage.ja")}</option>
+                  <option value="en">{i18n.t("appearance.uiLanguage.en")}</option>
+                </select>
+                <span class="muted">{i18n.t("appearance.uiLanguageHint")}</span>
+              </label>
+
+              <label class="field">
+                <span class="field-label">{i18n.t("appearance.closeBehavior")}</span>
+                <select
+                  value={overlayStore.uiSettings.closeBehavior}
+                  onchange={(e) =>
+                    void saveUiPatch({
+                      closeBehavior: e.currentTarget.value as CloseBehavior,
+                    })}
                 >
-                  {i18n.t("assets.releaseBtn", { id: asset.id })}
-                </button>
+                  <option value="hideToTray">
+                    {i18n.t("appearance.closeBehavior.hideToTray")}
+                  </option>
+                  <option value="quit">{i18n.t("appearance.closeBehavior.quit")}</option>
+                </select>
+              </label>
+            </section>
+
+            <section class="card form-stack">
+              <h3>{i18n.t("appearance.overlaySection")}</h3>
+
+              <label class="field">
+                <span class="field-label">{i18n.t("appearance.layoutMode")}</span>
+                <select
+                  value={overlayStore.uiSettings.layoutMode}
+                  onchange={(e) =>
+                    void saveUiPatch({
+                      layoutMode: e.currentTarget.value as "singleLine" | "doubleLine",
+                    })}
+                >
+                  <option value="doubleLine">
+                    {i18n.t("appearance.layoutMode.doubleLine")}
+                  </option>
+                  <option value="singleLine">
+                    {i18n.t("appearance.layoutMode.singleLine")}
+                  </option>
+                </select>
+              </label>
+
+              <div class="toggle-group">
+                <label class="toggle-row">
+                  <span>{i18n.t("appearance.showFurigana")}</span>
+                  <input
+                    type="checkbox"
+                    checked={overlayStore.uiSettings.showFurigana}
+                    onchange={(e) =>
+                      void saveUiPatch({ showFurigana: e.currentTarget.checked })}
+                  />
+                </label>
+                <label class="toggle-row">
+                  <span>{i18n.t("appearance.showRomaji")}</span>
+                  <input
+                    type="checkbox"
+                    checked={overlayStore.uiSettings.showRomaji}
+                    onchange={(e) =>
+                      void saveUiPatch({ showRomaji: e.currentTarget.checked })}
+                  />
+                </label>
+                <label class="toggle-row">
+                  <span>{i18n.t("appearance.showTranslation")}</span>
+                  <input
+                    type="checkbox"
+                    checked={overlayStore.uiSettings.showTranslation}
+                    onchange={(e) =>
+                      void saveUiPatch({ showTranslation: e.currentTarget.checked })}
+                  />
+                </label>
+                <label class="toggle-row">
+                  <span>{i18n.t("appearance.autoHideWhenPaused")}</span>
+                  <input
+                    type="checkbox"
+                    checked={overlayStore.uiSettings.autoHideWhenPaused}
+                    onchange={(e) =>
+                      void saveUiPatch({ autoHideWhenPaused: e.currentTarget.checked })}
+                  />
+                </label>
+              </div>
+
+              <label class="field">
+                <span class="field-label tabular">
+                  {i18n.t("appearance.fontSize", {
+                    size: overlayStore.uiSettings.fontSizePx,
+                  })}
+                </span>
+                <input
+                  type="range"
+                  min="18"
+                  max="48"
+                  value={overlayStore.uiSettings.fontSizePx}
+                  oninput={(e) =>
+                    void saveUiPatch({ fontSizePx: Number(e.currentTarget.value) })}
+                />
+              </label>
+
+              <label class="field">
+                <span class="field-label tabular">
+                  {i18n.t("appearance.backgroundOpacity", {
+                    percent: Math.round(overlayStore.uiSettings.backgroundOpacity * 100),
+                  })}
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="0.9"
+                  step="0.05"
+                  value={overlayStore.uiSettings.backgroundOpacity}
+                  oninput={(e) =>
+                    void saveUiPatch({
+                      backgroundOpacity: Number(e.currentTarget.value),
+                    })}
+                />
+              </label>
+
+              <label class="field">
+                <span class="field-label">
+                  {i18n.t("appearance.unlockHotkey", {
+                    hotkey: overlayStore.uiSettings.unlockHotkey,
+                  })}
+                </span>
+                <input
+                  type="text"
+                  value={overlayStore.uiSettings.unlockHotkey}
+                  onchange={(e) =>
+                    void saveUiPatch({ unlockHotkey: e.currentTarget.value.trim() })}
+                  placeholder="Ctrl+Alt+L"
+                />
+              </label>
+            </section>
+          </div>
+        </div>
+      {:else if activeTab === "network"}
+        <div class="settings-scroll la-scroll">
+          <div class="settings-column">
+            <section class="card form-stack">
+              <h3>{i18n.t("network.proxyTitle")}</h3>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.proxyMode")}</span>
+                <select bind:value={proxyMode}>
+                  <option value="system">{i18n.t("network.proxyMode.system")}</option>
+                  <option value="direct">{i18n.t("network.proxyMode.direct")}</option>
+                  <option value="custom">{i18n.t("network.proxyMode.custom")}</option>
+                </select>
+              </label>
+
+              {#if proxyMode === "custom"}
+                <div class="proxy-grid">
+                  <select bind:value={proxyScheme}>
+                    <option value="http">{i18n.t("network.proxyScheme.http")}</option>
+                    <option value="socks5">{i18n.t("network.proxyScheme.socks5")}</option>
+                    <option value="https">{i18n.t("network.proxyScheme.https")}</option>
+                  </select>
+                  <input type="text" bind:value={proxyHost} placeholder="127.0.0.1" />
+                  <input type="number" bind:value={proxyPort} min="1" max="65535" />
+                </div>
+                <p class="muted">{i18n.t("network.proxyTip")}</p>
               {/if}
-            {/each}
-          </div>
-        </details>
 
-        <hr />
+              <div class="action-row">
+                <button type="button" class="btn-primary" onclick={() => void saveProxy()}>
+                  {i18n.t("network.saveProxy")}
+                </button>
+                <button type="button" class="btn-secondary" onclick={() => void probeProxy()}>
+                  {i18n.t("network.testConnectivity")}
+                </button>
+                {#if connectivityMsg}
+                  <span
+                    class={[
+                      "probe-msg",
+                      {
+                        ok: connectivityTone === "ok",
+                        err: connectivityTone === "err",
+                      },
+                    ]}
+                  >
+                    {connectivityMsg}
+                  </span>
+                {/if}
+              </div>
+            </section>
 
-        <h2>{i18n.t("assets.storageTitle")}</h2>
-        <div class="stats-grid">
-          <div class="stat-box">
-            <span class="muted">{i18n.t("assets.storageCache")}</span>
-            <strong>{formatBytes(assetsStore.storageStats.cacheBytes)}</strong>
-          </div>
-          <div class="stat-box">
-            <span class="muted">{i18n.t("assets.storageUserdata")}</span>
-            <strong>{formatBytes(assetsStore.storageStats.userdataBytes)}</strong>
-          </div>
-          <div class="stat-box">
-            <span class="muted">{i18n.t("assets.storageAssets")}</span>
-            <strong>{formatBytes(assetsStore.storageStats.assetsBytes)}</strong>
+            <section class="card form-stack">
+              <h3>{i18n.t("network.annotatorTitle")}</h3>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.romajiStyle")}</span>
+                <select bind:value={romajiStyle}>
+                  <option value="hepburn">{i18n.t("network.romajiStyle.hepburn")}</option>
+                  <option value="kunrei">{i18n.t("network.romajiStyle.kunrei")}</option>
+                </select>
+              </label>
+              <label class="toggle-row">
+                <span>{i18n.t("network.enableLlmRefinement")}</span>
+                <input type="checkbox" bind:checked={enableLlmRefinement} />
+              </label>
+              <div class="action-row">
+                <button type="button" class="btn-primary" onclick={() => void saveAnnotator()}>
+                  {i18n.t("network.applyAnnotator")}
+                </button>
+              </div>
+            </section>
+
+            <section class="card form-stack">
+              <h3>{i18n.t("network.llmTitle")}</h3>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.llmProtocol")}</span>
+                <select bind:value={llmKind}>
+                  <option value="openAiCompatible">{i18n.t("network.llmProtocol.openAi")}</option>
+                  <option value="geminiNative">{i18n.t("network.llmProtocol.gemini")}</option>
+                  <option value="anthropic">{i18n.t("network.llmProtocol.anthropic")}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.baseUrl")}</span>
+                <input type="text" bind:value={llmBaseUrl} placeholder="https://api.openai.com/v1" />
+              </label>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.model")}</span>
+                <input
+                  type="text"
+                  bind:value={llmModel}
+                  placeholder="gpt-4.1-mini / gemini-2.5-flash"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label-row">
+                  <span>{i18n.t("network.apiKey")}</span>
+                  {#if llmKeyMasked}
+                    <span class="tag-pill accent">
+                      {i18n.t("network.apiKeyStored", { masked: llmKeyMasked })}
+                    </span>
+                  {/if}
+                </span>
+                <input
+                  type="password"
+                  bind:value={llmApiKey}
+                  placeholder={llmKeyMasked
+                    ? i18n.t("network.apiKeyKeepPlaceholder")
+                    : i18n.t("network.apiKeyEnterPlaceholder")}
+                />
+              </label>
+              <div class="action-row">
+                <button type="button" class="btn-primary" onclick={() => void saveLlmProfile()}>
+                  {i18n.t("network.saveLlm")}
+                </button>
+              </div>
+            </section>
+
+            <section class="card form-stack">
+              <h3>{i18n.t("network.translatorTitle")}</h3>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.translatorProvider")}</span>
+                <select bind:value={translatorMode}>
+                  <option value="none">{i18n.t("network.translator.none")}</option>
+                  <option value="llmBatch">{i18n.t("network.translator.llmBatch")}</option>
+                  <option value="azure">{i18n.t("network.translator.azure")}</option>
+                  <option value="google">{i18n.t("network.translator.google")}</option>
+                  <option value="deepL">{i18n.t("network.translator.deepL")}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">{i18n.t("network.targetLang")}</span>
+                <input type="text" bind:value={targetLang} placeholder="zh-CN" />
+              </label>
+              {#if translatorMode === "azure"}
+                <label class="field">
+                  <span class="field-label">{i18n.t("network.azureRegion")}</span>
+                  <input type="text" bind:value={translatorRegion} placeholder="eastasia" />
+                </label>
+              {/if}
+              {#if translatorMode === "azure" || translatorMode === "google" || translatorMode === "deepL"}
+                <label class="field">
+                  <span class="field-label-row">
+                    <span>{i18n.t("network.translatorApiKey")}</span>
+                    {#if translatorHasKey}
+                      <span class="tag-pill accent">{i18n.t("network.storedInKeychain")}</span>
+                    {/if}
+                  </span>
+                  <input
+                    type="password"
+                    bind:value={translatorApiKey}
+                    placeholder={translatorHasKey
+                      ? i18n.t("network.apiKeyKeepPlaceholder")
+                      : i18n.t("network.apiKeyEnterPlaceholder")}
+                  />
+                </label>
+              {/if}
+              <div class="action-row">
+                <button type="button" class="btn-primary" onclick={() => void saveTranslator()}>
+                  {i18n.t("network.saveTranslator")}
+                </button>
+              </div>
+            </section>
           </div>
         </div>
-        <div class="inline-actions">
-          <button
-            type="button"
-            class="btn-secondary"
-            onclick={() => void handleClearCache("all")}
-          >
-            {i18n.t("assets.clearCacheBtn")}
-          </button>
+      {:else}
+        <div class="settings-scroll la-scroll">
+          <div class="settings-column">
+            <section class="card form-stack">
+              <h3>{i18n.t("assets.autoTitle")}</h3>
+              <p class="muted">{i18n.t("assets.autoDesc")}</p>
+              <label class="toggle-row">
+                <span>{i18n.t("assets.autoLoadToggle")}</span>
+                <input
+                  type="checkbox"
+                  checked={autoLoadOnJapaneseTrack}
+                  onchange={(e) =>
+                    void saveAnnotator({ autoLoadOnJapaneseTrack: e.currentTarget.checked })}
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">{i18n.t("assets.idleUnloadLabel")}</span>
+                <select
+                  value={idleUnloadSecs}
+                  onchange={(e) =>
+                    void saveAnnotator({ idleUnloadSecs: Number(e.currentTarget.value) })}
+                >
+                  <option value={60}>{i18n.t("assets.idleUnload.60")}</option>
+                  <option value={300}>{i18n.t("assets.idleUnload.300")}</option>
+                  <option value={900}>{i18n.t("assets.idleUnload.900")}</option>
+                  <option value={0}>{i18n.t("assets.idleUnload.0")}</option>
+                </select>
+              </label>
+            </section>
+
+            <section class="card form-stack">
+              <h3>{i18n.t("assets.dictionariesTitle")}</h3>
+              {#each assetsStore.items as asset (asset.id)}
+                <div class="asset-card">
+                  <div class="asset-info">
+                    <div class="action-row">
+                      <strong>{i18n.tAssetName(asset)}</strong>
+                      {#if preferredDictionaryId === asset.id || (!preferredDictionaryId && asset.id === "ja-ipadic-v1" && (asset.state.status === "installed" || asset.state.status === "loaded"))}
+                        <span class="tag-pill accent">{i18n.t("common.default")}</span>
+                      {/if}
+                    </div>
+                    <p class="muted">{i18n.tAssetDescription(asset)}</p>
+                    <div class="action-row">
+                      <span
+                        class={[
+                          "tag-pill",
+                          {
+                            success: asset.state.status === "loaded",
+                            danger: asset.state.status === "failed",
+                          },
+                        ]}
+                      >
+                        {#if asset.state.status === "loaded"}
+                          {i18n.t("assets.status.loaded")}
+                        {:else if asset.state.status === "installed"}
+                          {i18n.t("assets.status.installed")}
+                        {:else if asset.state.status === "loading"}
+                          {i18n.t("assets.status.loading")}
+                        {:else if asset.state.status === "verifying"}
+                          {i18n.t("assets.status.verifying")}
+                        {:else if asset.state.status === "downloading"}
+                          {i18n.t("assets.status.downloading")}
+                        {:else if asset.state.status === "failed"}
+                          {i18n.t("assets.status.failed", { reason: asset.state.reason })}
+                        {:else}
+                          {i18n.t("assets.status.notInstalled")}
+                        {/if}
+                      </span>
+                    </div>
+                    {#if assetsStore.progressById[asset.id]}
+                      <p class="muted tabular">
+                        {i18n.t("assets.downloadProgress", {
+                          downloaded: formatBytes(
+                            assetsStore.progressById[asset.id].downloadedBytes,
+                          ),
+                          total: assetsStore.progressById[asset.id].totalBytes
+                            ? ` / ${formatBytes(assetsStore.progressById[asset.id].totalBytes!)}`
+                            : "",
+                          speed: formatBytes(assetsStore.progressById[asset.id].speedBps),
+                        })}
+                      </p>
+                    {/if}
+                  </div>
+                  <div class="asset-actions">
+                    {#if asset.state.status === "notInstalled" || asset.state.status === "failed"}
+                      <button
+                        type="button"
+                        class="btn-primary"
+                        onclick={() =>
+                          void runAssetAction(
+                            i18n.t("banner.actionDownload", { name: i18n.tAssetName(asset) }),
+                            () => bridge.downloadAsset(asset.id),
+                          )}
+                      >
+                        {i18n.t("assets.downloadBtn", {
+                          size: formatBytes(asset.expectedBytes),
+                        })}
+                      </button>
+                    {:else if asset.state.status === "downloading"}
+                      <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={() =>
+                          void runAssetAction(
+                            i18n.t("banner.actionCancelDownload", {
+                              name: i18n.tAssetName(asset),
+                            }),
+                            () => bridge.cancelAssetDownload(asset.id),
+                          )}
+                      >
+                        {i18n.t("common.cancel")}
+                      </button>
+                    {:else if asset.state.status === "verifying" || asset.state.status === "loading"}
+                      <span class="muted">{i18n.t("common.working")}</span>
+                    {:else if asset.state.status === "installed" || asset.state.status === "loaded"}
+                      {#if preferredDictionaryId !== asset.id}
+                        <button
+                          type="button"
+                          class="btn-primary"
+                          onclick={() =>
+                            void runAssetAction(
+                              i18n.t("banner.actionSetDefault", {
+                                name: i18n.tAssetName(asset),
+                              }),
+                              () => saveAnnotator({ preferredDictionaryId: asset.id }),
+                            )}
+                        >
+                          {i18n.t("assets.setDefaultBtn")}
+                        </button>
+                      {/if}
+                      <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={() =>
+                          void runAssetAction(
+                            i18n.t("banner.actionUninstall", { name: i18n.tAssetName(asset) }),
+                            () => bridge.uninstallAsset(asset.id),
+                          )}
+                      >
+                        {i18n.t("assets.uninstallBtn")}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              {/each}
+
+              <details class="advanced-box">
+                <summary class="muted">{i18n.t("assets.advancedSummary")}</summary>
+                <div class="action-row" style:margin-top="0.75rem">
+                  {#each assetsStore.items as asset (asset.id)}
+                    {#if asset.state.status === "installed"}
+                      <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={() =>
+                          void runAssetAction(
+                            i18n.t("banner.actionLoad", { name: i18n.tAssetName(asset) }),
+                            () => bridge.loadAsset(asset.id),
+                          )}
+                      >
+                        {i18n.t("assets.preloadBtn", { id: asset.id })}
+                      </button>
+                    {:else if asset.state.status === "loaded"}
+                      <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={() =>
+                          void runAssetAction(
+                            i18n.t("banner.actionRelease", { name: i18n.tAssetName(asset) }),
+                            () => bridge.unloadAsset(asset.id),
+                          )}
+                      >
+                        {i18n.t("assets.releaseBtn", { id: asset.id })}
+                      </button>
+                    {/if}
+                  {/each}
+                </div>
+              </details>
+            </section>
+
+            <section class="card form-stack">
+              <h3>{i18n.t("assets.storageTitle")}</h3>
+              <div class="stats-grid">
+                <div class="stat-box">
+                  <span class="muted">{i18n.t("assets.storageCache")}</span>
+                  <strong class="tabular">
+                    {formatBytes(assetsStore.storageStats.cacheBytes)}
+                  </strong>
+                </div>
+                <div class="stat-box">
+                  <span class="muted">{i18n.t("assets.storageUserdata")}</span>
+                  <strong class="tabular">
+                    {formatBytes(assetsStore.storageStats.userdataBytes)}
+                  </strong>
+                </div>
+                <div class="stat-box">
+                  <span class="muted">{i18n.t("assets.storageAssets")}</span>
+                  <strong class="tabular">
+                    {formatBytes(assetsStore.storageStats.assetsBytes)}
+                  </strong>
+                </div>
+              </div>
+              <div class="action-row">
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={() => void handleClearCache("all")}
+                >
+                  {i18n.t("assets.clearCacheBtn")}
+                </button>
+              </div>
+            </section>
+          </div>
         </div>
-      </section>
-    {/if}
-  </main>
+      {/if}
+    </main>
+  </div>
+
+  <ToastHost
+    items={toasts}
+    onDismiss={dismissToast}
+    onPauseChange={(paused) => (toastPaused = paused)}
+  />
 </div>
 
 <style>
-  .dashboard {
+  /* Fixed-viewport Desktop App Shell: never scrolls the whole window */
+  .app-shell {
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
     display: grid;
-    grid-template-columns: 220px 1fr;
-    min-height: 100vh;
-    background: var(--surface-bg);
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    background: var(--surface-canvas);
     color: var(--text-primary);
   }
 
+  /* Fixed Sidebar */
   .sidebar {
-    border-right: 1px solid var(--border-subtle);
-    padding: 1rem;
+    height: 100%;
+    min-height: 0;
+    background: var(--surface-sidebar);
+    border-right: 1px solid var(--border-hairline);
+    padding: var(--space-4) var(--space-3);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    background: var(--panel-bg);
+    gap: var(--space-4);
+    user-select: none;
   }
 
-  .brand h1 {
-    margin: 0 0 0.35rem;
-    font-size: 1.1rem;
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 68%, #38bdf8));
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+
+  .brand-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .brand-copy h1 {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .env-pill {
+    font-size: 0.65rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-tertiary);
   }
 
   .nav-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    flex: 1;
+    gap: var(--space-1);
   }
 
   .nav-item {
-    text-align: left;
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0.58rem 0.72rem;
+    border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--text-primary);
-    padding: 0.55rem 0.75rem;
-    border-radius: 8px;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-align: left;
     cursor: pointer;
-    font-size: 0.9rem;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .nav-item:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
   }
 
   .nav-item.active {
-    background: color-mix(in srgb, var(--accent-color) 16%, transparent);
-    border-color: color-mix(in srgb, var(--accent-color) 40%, transparent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
     font-weight: 600;
+  }
+
+  .nav-icon {
+    flex-shrink: 0;
+  }
+
+  .nav-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .sidebar-footer {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-hairline);
   }
 
-  .content {
-    padding: 1.25rem;
+  .sidebar-divider {
+    height: 1px;
+    background: var(--border-hairline);
+    margin: var(--space-1) var(--space-2);
+  }
+
+  .dock-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0.52rem 0.72rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.83rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .dock-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  .dock-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .dock-btn.danger {
+    color: var(--danger);
+  }
+
+  .dock-btn.danger:hover {
+    background: var(--danger-soft);
+    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  }
+
+  /* Right Workspace Column */
+  .workspace-col {
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    overflow: auto;
   }
 
+  .topbar {
+    height: var(--header-height);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 0 var(--space-5);
+    border-bottom: 1px solid var(--border-hairline);
+    background: var(--surface-card);
+  }
+
+  .page-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+
+  .now-playing-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 60%;
+    padding: 0.3rem 0.75rem;
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+    font-size: 0.8rem;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-pill);
+    background: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+
+  .status-dot.playing {
+    background: var(--success);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--success) 65%, transparent);
+  }
+
+  .np-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .np-sep {
+    margin: 0 0.25rem;
+    color: var(--text-tertiary);
+  }
+
+  .np-artist,
+  .np-idle {
+    color: var(--text-secondary);
+  }
+
+  .workspace-body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    container-name: workspace;
+    container-type: inline-size;
+  }
+
+  /* Lyrics + AI Explainer Dual-Pane Split */
   .split-view {
+    height: 100%;
+    padding: var(--space-4);
     display: grid;
-    grid-template-columns: 1.15fr 0.85fr;
-    gap: 1rem;
-    align-items: start;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: var(--space-4);
   }
 
-  .panel {
-    background: var(--panel-bg);
-    border: 1px solid var(--border-subtle);
-    border-radius: 12px;
-    padding: 1rem 1.25rem;
+  .pane {
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
 
-  .panel-header {
+  .pane-head {
+    flex-shrink: 0;
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 0.75rem;
-    margin-bottom: 0.85rem;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-hairline);
+    flex-wrap: wrap;
   }
 
-  .panel-header h2 {
+  .pane-head h3 {
     margin: 0;
-    font-size: 1.05rem;
+    font-size: 0.96rem;
+    font-weight: 650;
   }
 
-  .search-row {
-    display: flex;
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .search-row input {
+  .track-meta {
+    min-width: 0;
     flex: 1;
   }
 
-  .candidate-list {
+  .track-meta h3,
+  .track-meta p {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pane-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .pill-segment {
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-pill);
+    padding: 2px;
+  }
+
+  .pill-seg-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    border-radius: var(--radius-pill);
+    padding: 0.24rem 0.55rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .pill-seg-btn:hover {
+    background: var(--surface-hover);
+  }
+
+  .pill-seg-value {
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    padding: 0 0.35rem;
+  }
+
+  .search-bar {
+    flex-shrink: 0;
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .search-bar input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .candidate-drawer {
+    flex-shrink: 0;
+    max-height: 170px;
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px dashed var(--border-strong);
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    margin-bottom: 0.85rem;
-    padding-bottom: 0.75rem;
-    border-bottom: 1px dashed var(--border-subtle);
+    gap: var(--space-1);
+    background: var(--surface-subtle);
+  }
+
+  .candidate-row {
+    width: 100%;
+    text-align: left;
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-card);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 0.5rem 0.7rem;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .candidate-row:hover {
+    border-color: var(--accent-border);
+  }
+
+  .lyric-scroll-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .pane-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .floating-follow-pill {
+    position: absolute;
+    bottom: var(--space-4);
+    left: 50%;
+    transform: translateX(-50%);
+    border: 1px solid var(--accent-border);
+    background: var(--surface-elevated);
+    color: var(--accent);
+    border-radius: var(--radius-pill);
+    padding: 0.38rem 0.9rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-float);
+    cursor: pointer;
+    transition:
+      transform var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .floating-follow-pill:hover {
+    background: var(--accent-soft);
+    transform: translateX(-50%) translateY(-1px);
   }
 
   .lyric-list {
@@ -1192,178 +1911,485 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: var(--space-1);
   }
 
   .lyric-row {
     width: 100%;
     text-align: left;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid transparent;
     background: transparent;
     color: var(--text-primary);
-    border-radius: 8px;
-    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-sm);
+    padding: 0.62rem 0.8rem;
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: 3px;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .lyric-row:hover {
+    background: var(--surface-hover);
   }
 
   .lyric-row.current {
-    border-color: var(--accent-color);
-    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
   }
 
   .lyric-main {
+    font-size: 0.92rem;
     font-weight: 600;
+    line-height: 1.45;
   }
 
   .lyric-sub {
-    font-size: 0.84rem;
-    color: var(--text-muted);
+    font-size: 0.82rem;
+    color: var(--text-secondary);
   }
 
-  .form-stack {
+  /* AI Explainer Content */
+  .explain-stack {
     display: flex;
     flex-direction: column;
-    gap: 0.9rem;
-    max-width: 720px;
+    gap: var(--space-3);
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
+  .explain-block {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+  }
+
+  .explain-block.accent {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+
+  .explain-block p {
+    margin: var(--space-1) 0 0;
     font-size: 0.9rem;
+    line-height: 1.55;
   }
 
-  .checkbox-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.92rem;
-    cursor: pointer;
-  }
-
-  .inline-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .btn-primary,
-  .btn-secondary {
-    border-radius: 8px;
-    padding: 0.45rem 0.85rem;
-    font-size: 0.85rem;
-    cursor: pointer;
-  }
-
-  .btn-primary {
-    border: none;
-    background: var(--accent-color);
-    color: #ffffff;
-    font-weight: 600;
-  }
-
-  .btn-secondary {
-    border: 1px solid var(--border-subtle);
-    background: transparent;
-    color: var(--text-primary);
-  }
-
-  .btn-danger {
-    border: 1px solid color-mix(in srgb, #ef4444 45%, transparent);
-    background: color-mix(in srgb, #ef4444 10%, transparent);
-    color: #ef4444;
-    border-radius: 8px;
-    padding: 0.45rem 0.85rem;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .btn-danger:hover {
-    background: color-mix(in srgb, #ef4444 18%, transparent);
-  }
-
-  .badge {
-    display: inline-block;
+  .section-kicker {
     font-size: 0.72rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    color: var(--text-muted);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-tertiary);
   }
 
-  .asset-card {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    padding: 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
+  .explain-section h4 {
+    margin: 0 0 var(--space-2);
+    font-size: 0.86rem;
+    font-weight: 650;
   }
 
-  .stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.75rem;
-  }
-
-  .stat-box {
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-    padding: 0.75rem;
+  .detail-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--space-2);
+  }
+
+  .detail-list li {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.86rem;
+  }
+
+  .vocab-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
 
   .stream-box {
     white-space: pre-wrap;
     font-family: inherit;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
+    line-height: 1.6;
     margin: 0;
   }
 
-  .banner {
+  .empty-state {
+    height: 100%;
+    min-height: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: var(--space-6);
+  }
+
+  /* Settings Tabs Scroll Container */
+  .settings-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: var(--space-5);
+  }
+
+  .settings-column {
+    max-width: 760px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding-bottom: var(--space-8);
+  }
+
+  .card {
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    padding: var(--space-5);
+  }
+
+  .card h3 {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field-label,
+  .field-label-row {
+    font-size: 0.85rem;
+    font-weight: 550;
+    color: var(--text-primary);
+  }
+
+  .field-label-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .segmented-control {
+    display: inline-grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+    max-width: 380px;
+  }
+
+  .segment-option {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    border-radius: 6px;
+    padding: 0.42rem 0.7rem;
+    font-size: 0.83rem;
+    font-weight: 550;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .segment-option:hover {
+    color: var(--text-primary);
+  }
+
+  .segment-option.active {
+    background: var(--surface-elevated);
+    color: var(--accent);
+    border-color: var(--accent-border);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+
+  .toggle-group {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 0.65rem 0.85rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    background: var(--surface-subtle);
+    transition: background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .toggle-group .toggle-row + .toggle-row {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .toggle-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .proxy-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 104px;
+    gap: var(--space-2);
+  }
+
+  .action-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  /* Buttons */
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost {
+    border-radius: var(--radius-sm);
+    padding: 0.48rem 0.9rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard);
+  }
+
+  .btn-primary {
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    background: var(--accent-hover);
+  }
+
+  .btn-secondary {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-subtle);
+    color: var(--text-primary);
+  }
+
+  .btn-secondary:hover {
+    background: var(--surface-hover);
+    border-color: var(--accent-border);
+  }
+
+  .btn-ghost {
+    border: 1px solid var(--border-hairline);
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 0.36rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  .btn-ghost:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  .tag-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.16rem 0.52rem;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-subtle);
+    color: var(--text-secondary);
+  }
+
+  .tag-pill.accent {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+  }
+
+  .tag-pill.success {
+    background: var(--success-soft);
+    border-color: color-mix(in srgb, var(--success) 35%, transparent);
+    color: var(--success);
+  }
+
+  .tag-pill.danger {
+    background: var(--danger-soft);
+    border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+    color: var(--danger);
+  }
+
+  .probe-msg {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+  }
+
+  .probe-msg.ok {
+    color: var(--success);
+    font-weight: 550;
+  }
+
+  .probe-msg.err {
+    color: var(--danger);
+  }
+
+  /* Assets & Storage */
+  .asset-card {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.6rem 0.9rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent-color) 35%, transparent);
+    gap: var(--space-4);
+    padding: var(--space-4);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-subtle);
+    flex-wrap: wrap;
   }
 
-  .link-btn {
-    border: none;
-    background: transparent;
-    color: var(--accent-color);
-    cursor: pointer;
-    font-weight: 600;
+  .asset-info {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
-  .muted {
-    color: var(--text-muted);
-    margin: 0;
-    font-size: 0.85rem;
-  }
-
-  .error-text {
-    color: #ef4444;
+  .asset-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
 
   .advanced-box {
-    border: 1px dashed var(--border-subtle);
-    border-radius: 8px;
-    padding: 0.6rem 0.85rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3) var(--space-4);
   }
 
   .advanced-box summary {
     cursor: pointer;
+    font-weight: 550;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .stat-box {
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-subtle);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-box strong {
+    font-size: 1.05rem;
+  }
+
+  .alert-error {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+    color: var(--danger);
+    font-size: 0.86rem;
+  }
+
+  .muted {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.5;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Responsive Container Queries: stack split panes & compact grids cleanly */
+  @container workspace (max-width: 780px) {
+    .split-view {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    }
+
+    .proxy-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stats-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Responsive Viewport Collapse: compact sidebar into 68px Icon Rail on narrow windows */
+  @media (max-width: 760px) {
+    .app-shell {
+      grid-template-columns: 68px minmax(0, 1fr);
+    }
+
+    .sidebar {
+      padding: var(--space-3) var(--space-2);
+      align-items: center;
+    }
+
+    .brand {
+      justify-content: center;
+      padding: var(--space-1);
+    }
+
+    .brand-copy,
+    .nav-label {
+      display: none;
+    }
+
+    .nav-item,
+    .dock-btn {
+      justify-content: center;
+      padding: 0.62rem;
+    }
+
+    .topbar {
+      padding: 0 var(--space-3);
+    }
+
+    .now-playing-pill {
+      max-width: 55%;
+    }
   }
 </style>

@@ -83,8 +83,9 @@
 - [x] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发），并整理 Ubuntu 26.04 LTS（`x86_64`）环境文档（`docs/platforms/linux.zh-CN.md`）
 - [x] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器（`feat/desktop-win11-gsmtc-overlay`）
 - [ ] Linux：MPRIS2 媒体监听 + X11 / Wayland (`wlr-layer-shell`) 悬浮窗 + GNOME Wayland 兼容/顶栏模式
-- [ ] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
-- [ ] 单句歌词 AI 精讲侧边卡片 UI
+- [x] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
+- [x] 单句歌词 AI 精讲侧边卡片 UI
+- [x] 桌面端 UI 视觉重构（方案 A Fluent 2 × Linear/Apple 极简设计准则与语义 Token、固定视口独立滚动分栏、浮动 Toast 与悬浮窗毛玻璃胶囊、优雅退出与中/日/英多语言）
 
 ## 第三阶段：Android 16+ 客户端（规划中）
 - [ ] 初始化 `android/` Kotlin + Jetpack Compose 工程并集成 `lyrics-ffi` (`.so` + Kotlin bindings)
@@ -122,3 +123,4 @@
 | 2026-12-29 | 第二阶段（词典托管） | 实现全自动词典生命周期策略（`feat/core-desktop-auto-dict-lifecycle`）：`AnnotatorConfig` 向前兼容新增 `preferred_dictionary_id` 与 `idle_unload_secs`（默认 300 秒）；Core 侧实现缓存优先按需懒加载、基于 OS 可用内存（`sysinfo` + `AvailableRamProvider`）的轻词典回退/低内存降级与 `unload_if_idle()` 闲置自动卸载；桌面端接入 10 秒闲置巡检与面向普通用户的资源页交互（下载/设为默认/空闲自动释放）；补充覆盖 `lyrics-types`、`lyrics-core` 与 `desktop/src-tauri` 的确定性单测并纳入双端 CI。 | 推进悬浮窗视觉打磨及 Linux MPRIS2 适配。 |
 | 2026-12-29 | 第二阶段（优雅退出） | 在 `feat/desktop-graceful-quit` 新增 `quit_app` 命令、主界面侧边栏退出按钮与关闭按钮行为配置（最小化到托盘 / 直接退出），退出前自动取消在途任务并释放常驻词典内存。 | 切出 `feat/desktop-i18n-multilang` 实现中/日/英多语言支持。 |
 | 2026-12-29 | 第二阶段（多语言 UI） | 在 `feat/desktop-i18n-multilang` 完成简体中文（`zh-CN`）、日文（`ja`）、英文（`en`）全动态界面多语言支持：零依赖强类型 Svelte 5 Runes i18n 模块（`desktop/src/i18n/`）、默认跟随系统的 `uiLocale` 设置（与歌词翻译语言 `CoreConfig.targetLang` 解耦）、自动同步 `<html lang>`、本地化全部 `CoreError.code` 与内置词典简介，以及系统托盘菜单实时切换重建（`tray::update_tray_language`）。 | 切出 `feat/desktop-ui-redesign` 落地桌面端 UI 设计准则（方案 A）并全面重构主窗口与悬浮窗视觉。 |
+| 2026-12-29 | 第二阶段（UI 重构） | 在 `feat/desktop-ui-redesign` 落盘双语桌面端 UI 设计准则（`docs/desktop-ui-guidelines(.zh-CN).md`）并全面重构主窗口与悬浮窗：基于 `color-scheme` + `light-dark()` 的 `tokens.css` 语义色彩与浅/深/跟随系统 `themeMode` 切换、固定 `100dvh` 视口独立滚动 App Shell（歌词自动居中跟随 + 窄窗图标栏 + `@container` 容器查询自适应）、右下角浮动 `ToastHost`（`popover="manual"`）以及悬停浮现毛玻璃控制胶囊的纯净悬浮歌词舞台。 | 可在 Windows 11 运行 `pnpm --dir desktop tauri dev` 体验新界面，随后推进 Linux MPRIS2 适配或第三阶段 Android 客户端。 |

@@ -129,6 +129,7 @@ export interface DesktopUiSettings {
   unlockHotkey: string;           // 默认 "Ctrl+Alt+L"
   closeBehavior: "hideToTray" | "quit";
   uiLocale: "system" | "zh-CN" | "ja" | "en";
+  themeMode: "system" | "light" | "dark";
   ignoredMediaApps: string[];     // 用户希望忽略的媒体源进程列表
 }
 

@@ -58,6 +58,12 @@ export const ja: MessageCatalog = {
 
   // Appearance & Window Behavior tab
   "appearance.title": "歌詞オーバーレイの外観",
+  "appearance.generalSection": "アプリの外観と動作",
+  "appearance.overlaySection": "オーバーレイスタイル",
+  "appearance.themeMode": "カラーテーマ",
+  "appearance.themeMode.system": "システムに従う",
+  "appearance.themeMode.light": "ライト",
+  "appearance.themeMode.dark": "ダーク",
   "appearance.uiLanguage": "表示言語",
   "appearance.uiLanguage.system": "システムに従う",
   "appearance.uiLanguage.zhCN": "简体中文",
@@ -65,6 +71,9 @@ export const ja: MessageCatalog = {
   "appearance.uiLanguage.en": "English",
   "appearance.uiLanguageHint":
     "画面のラベルやタスクトレイの表示言語を変更します（歌詞の翻訳先言語とは独立しています）。",
+  "appearance.layoutMode": "オーバーレイ表示行数",
+  "appearance.layoutMode.doubleLine": "2 行表示（現在行 + 次の行プレビュー）",
+  "appearance.layoutMode.singleLine": "1 行表示（ミニマル）",
   "appearance.showFurigana": "ふりがな（ルビ）を表示",
   "appearance.showRomaji": "ローマ字を表示",
   "appearance.showTranslation": "翻訳を表示",
@@ -76,6 +85,11 @@ export const ja: MessageCatalog = {
   "appearance.closeBehavior.hideToTray":
     "システムトレイに最小化（オーバーレイを維持）",
   "appearance.closeBehavior.quit": "アプリを完全に終了",
+  "toast.regionLabel": "通知",
+  "lyrics.statusPlaying": "再生中",
+  "lyrics.statusPaused": "一時停止",
+  "lyrics.statusStopped": "待機中",
+  "lyrics.autoFollow": "現在行を追従",
 
   // Network, Annotator, LLM & Translator tab
   "network.proxyTitle": "グローバルネットワークプロキシ",

@@ -55,6 +55,12 @@ export const zhCN: MessageCatalog = {
 
   // Appearance & Window Behavior tab
   "appearance.title": "悬浮歌词外观",
+  "appearance.generalSection": "应用外观与窗口行为",
+  "appearance.overlaySection": "悬浮歌词样式",
+  "appearance.themeMode": "界面主题",
+  "appearance.themeMode.system": "跟随系统",
+  "appearance.themeMode.light": "浅色",
+  "appearance.themeMode.dark": "深色",
   "appearance.uiLanguage": "界面语言",
   "appearance.uiLanguage.system": "跟随系统",
   "appearance.uiLanguage.zhCN": "简体中文",
@@ -62,6 +68,9 @@ export const zhCN: MessageCatalog = {
   "appearance.uiLanguage.en": "English",
   "appearance.uiLanguageHint":
     "控制软件界面、按钮与系统托盘菜单的显示语言，与歌词翻译目标语言相互独立。",
+  "appearance.layoutMode": "悬浮窗排版模式",
+  "appearance.layoutMode.doubleLine": "双行模式（当前句 + 下一句预告）",
+  "appearance.layoutMode.singleLine": "单行极简模式",
   "appearance.showFurigana": "显示日语汉字注音（平假名）",
   "appearance.showRomaji": "显示罗马音",
   "appearance.showTranslation": "显示歌词翻译",
@@ -72,6 +81,11 @@ export const zhCN: MessageCatalog = {
   "appearance.closeBehavior": "点击主窗口关闭按钮时",
   "appearance.closeBehavior.hideToTray": "最小化到系统托盘（保留悬浮歌词）",
   "appearance.closeBehavior.quit": "直接彻底退出程序",
+  "toast.regionLabel": "通知消息",
+  "lyrics.statusPlaying": "播放中",
+  "lyrics.statusPaused": "已暂停",
+  "lyrics.statusStopped": "空闲",
+  "lyrics.autoFollow": "跟随当前行",
 
   // Network, Annotator, LLM & Translator tab
   "network.proxyTitle": "全局网络代理",

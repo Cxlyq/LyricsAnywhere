@@ -129,6 +129,7 @@ export interface DesktopUiSettings {
   unlockHotkey: string;           // Default: "Ctrl+Alt+L"
   closeBehavior: "hideToTray" | "quit";
   uiLocale: "system" | "zh-CN" | "ja" | "en";
+  themeMode: "system" | "light" | "dark";
   ignoredMediaApps: string[];     // e.g. browser processes user wants to ignore
 }
 
