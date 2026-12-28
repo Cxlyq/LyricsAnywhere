@@ -40,6 +40,12 @@ fn main() {
                 .map(|c| c.schema_version)
                 .unwrap_or(CONTRACT_SCHEMA_VERSION);
             println!("LyricsAnywhere Core ready (contract schema v{version}).");
+            if let Ok(stats) = engine.storage_stats() {
+                println!(
+                    "Storage bytes -> cache: {}, userdata: {}, assets: {}",
+                    stats.cache_bytes, stats.userdata_bytes, stats.assets_bytes
+                );
+            }
         }
         Err(err) => {
             eprintln!("Failed to initialize LyricsEngine: {err}");

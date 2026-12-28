@@ -20,3 +20,4 @@ pub mod translator;
 pub use facade::{CoreEventListener, LyricsEngine};
 pub use lyrics_types::{CoreConfig, CoreError, CoreEvent, CoreResult, CONTRACT_SCHEMA_VERSION};
 pub use net::NetClient;
+pub use storage::{CacheStore, StorageManager, TrackPreference, UserDataStore};
