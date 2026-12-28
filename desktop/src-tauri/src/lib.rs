@@ -3,38 +3,33 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub mod config_store;
 pub mod platform;
 pub mod state;
 pub mod sync_loop;
+pub mod tray;
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use lyrics_core::LyricsEngine;
-use lyrics_types::{AnnotatorConfig, CoreConfig, NetConfig, CONTRACT_SCHEMA_VERSION};
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
 
 use crate::state::{AppState, HydrationCache};
 use crate::sync_loop::{spawn_sync_ticker, TauriCoreEventListener};
 
-/// Boots the Tauri v2 desktop application with the shared `LyricsEngine` core.
+/// Boots the Tauri v2 desktop application with the shared `LyricsEngine` core,
+/// persistent config + OS secret vault, host media session monitor, system tray,
+/// and global overlay unlock shortcut.
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let storage = platform::resolve_storage_paths()
                 .map_err(|err| std::io::Error::other(err.to_string()))?;
             let data_dir = PathBuf::from(&storage.data_dir);
 
-            let config = CoreConfig {
-                schema_version: CONTRACT_SCHEMA_VERSION,
-                storage,
-                network: NetConfig::default(),
-                annotator: AnnotatorConfig::default(),
-                target_lang: "zh-CN".to_string(),
-                active_translator: None,
-                llm_profiles: Vec::new(),
-                default_llm_profile_id: None,
-            };
+            let config = config_store::load_core_config(storage);
 
             let hydration = Arc::new(RwLock::new(HydrationCache::default()));
             let listener = Arc::new(TauriCoreEventListener::new(
@@ -49,9 +44,40 @@ pub fn run() {
             listener.attach_engine(engine.clone());
             spawn_sync_ticker(engine.clone());
 
-            let app_state = AppState::new(engine, hydration, &data_dir);
+            let app_state = AppState::new(engine.clone(), hydration, &data_dir);
+            let initial_hotkey = app_state
+                .ui_settings
+                .read()
+                .map(|s| s.unlock_hotkey.clone())
+                .unwrap_or_else(|_| "Ctrl+Alt+L".to_string());
+
             app.manage(app_state);
+
+            // Start OS media session monitor (Win11 GSMTC / future Linux MPRIS2).
+            let app_handle_for_monitor = app.handle().clone();
+            let ignored_apps_provider = Arc::new(move || {
+                app_handle_for_monitor
+                    .state::<AppState>()
+                    .ui_settings
+                    .read()
+                    .map(|s| s.ignored_media_apps.clone())
+                    .unwrap_or_default()
+            });
+            platform::start_media_monitor(engine, ignored_apps_provider);
+
+            // Set up system tray and global click-through unlock shortcut.
+            tray::setup_tray_and_shortcuts(app.handle(), &initial_hotkey);
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Hide the main settings window to system tray instead of exiting the floating overlay.
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,

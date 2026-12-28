@@ -9,6 +9,9 @@ pub mod linux;
 #[cfg(target_os = "windows")]
 pub mod windows;
 
+use std::sync::Arc;
+
+use lyrics_core::LyricsEngine;
 use lyrics_types::{CoreResult, StoragePaths};
 use serde::{Deserialize, Serialize};
 use tauri::WebviewWindow;
@@ -26,6 +29,9 @@ pub struct DesktopCapabilities {
     /// Whether a system tray icon/menu is supported.
     pub supports_system_tray: bool,
 }
+
+/// Callback returning the current list of user-ignored media app patterns.
+pub type IgnoredAppsProvider = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// Resolves OS-compliant `StoragePaths` (`cache_dir`, `data_dir`, `assets_dir`) for Core.
 pub fn resolve_storage_paths() -> CoreResult<StoragePaths> {
@@ -82,6 +88,74 @@ pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreRe
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, locked);
+        Ok(())
+    }
+}
+
+/// Starts the host OS media session monitor in the background, pushing playback anchors
+/// into [`LyricsEngine::update_media_state`].
+pub fn start_media_monitor(engine: Arc<LyricsEngine>, ignored_apps: IgnoredAppsProvider) {
+    #[cfg(target_os = "windows")]
+    {
+        windows::gsmtc::start_gsmtc_monitor(engine, ignored_apps);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::start_media_monitor(engine, ignored_apps);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (engine, ignored_apps);
+    }
+}
+
+/// Reads an API key or secret from OS secure storage (Windows Credential Manager / Linux Secret Service).
+pub fn secret_get(account: &str) -> CoreResult<Option<String>> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::secrets::get_secret(account)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::secret_get(account)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = account;
+        Ok(None)
+    }
+}
+
+/// Persists an API key or secret in OS secure storage.
+pub fn secret_set(account: &str, value: &str) -> CoreResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::secrets::set_secret(account, value)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::secret_set(account, value)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (account, value);
+        Ok(())
+    }
+}
+
+/// Removes an API key or secret from OS secure storage.
+pub fn secret_delete(account: &str) -> CoreResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::secrets::delete_secret(account)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::secret_delete(account)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = account;
         Ok(())
     }
 }

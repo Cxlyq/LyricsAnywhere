@@ -7,19 +7,26 @@
   import type {
     CacheScope,
     CoreError,
+    LlmKind,
     LyricLine,
+    LyricsSearchCandidate,
     ProxyConfig,
     RomajiStyle,
+    TranslatorConfig,
   } from "../../types/core";
   import type { CoreSettingsView, DesktopUiSettings } from "../../types/desktop";
 
   type TabId = "lyrics" | "appearance" | "network" | "assets";
+  type TranslatorMode = "none" | "llmBatch" | "azure" | "google" | "deepL";
 
   const bridge = getDesktopBridge();
 
   let activeTab = $state<TabId>("lyrics");
   let coreSettings = $state<CoreSettingsView | null>(null);
   let connectivityMsg = $state<string>("");
+  let statusBanner = $state<string>("");
+
+  // Network & Annotator form state
   let proxyMode = $state<ProxyConfig["mode"]>("system");
   let proxyScheme = $state<"http" | "https" | "socks5">("socks5");
   let proxyHost = $state<string>("127.0.0.1");
@@ -27,12 +34,75 @@
   let targetLang = $state<string>("zh-CN");
   let romajiStyle = $state<RomajiStyle>("hepburn");
   let enableLlmRefinement = $state<boolean>(true);
-  let statusBanner = $state<string>("");
+
+  // LLM Profile form state (secrets stored in Windows Credential Manager)
+  let llmKind = $state<LlmKind>("openAiCompatible");
+  let llmBaseUrl = $state<string>("https://api.openai.com/v1");
+  let llmModel = $state<string>("gpt-4.1-mini");
+  let llmApiKey = $state<string>("");
+  let llmKeyMasked = $state<string | undefined>(undefined);
+
+  // Active translator form state
+  let translatorMode = $state<TranslatorMode>("none");
+  let translatorApiKey = $state<string>("");
+  let translatorRegion = $state<string>("eastasia");
+  let translatorHasKey = $state<boolean>(false);
+
+  // Manual search state
+  let searchKeyword = $state<string>("");
+  let searchCandidates = $state<LyricsSearchCandidate[]>([]);
+  let isSearching = $state<boolean>(false);
 
   function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function hydrateSettingsForm(settingsView: CoreSettingsView): void {
+    coreSettings = settingsView;
+    targetLang = settingsView.targetLang;
+    romajiStyle = settingsView.annotator.romajiStyle;
+    enableLlmRefinement = settingsView.annotator.enableLlmRefinement;
+    proxyMode = settingsView.network.proxy.mode;
+    if (settingsView.network.proxy.mode === "custom") {
+      proxyScheme = settingsView.network.proxy.scheme;
+      proxyHost = settingsView.network.proxy.host;
+      proxyPort = settingsView.network.proxy.port;
+    }
+
+    const defaultProfile =
+      settingsView.llmProfiles.find((p) => p.id === settingsView.defaultLlmProfileId) ??
+      settingsView.llmProfiles[0];
+    if (defaultProfile) {
+      llmKind = defaultProfile.kind;
+      llmBaseUrl = defaultProfile.baseUrl;
+      llmModel = defaultProfile.model;
+      llmKeyMasked = defaultProfile.apiKeyMasked;
+      llmApiKey = "";
+    }
+
+    const activeTr = settingsView.activeTranslator;
+    if (!activeTr) {
+      translatorMode = "none";
+      translatorHasKey = false;
+    } else if (activeTr.provider === "llmBatch") {
+      translatorMode = "llmBatch";
+      translatorHasKey = true;
+    } else if (activeTr.provider === "azure") {
+      translatorMode = "azure";
+      translatorRegion = activeTr.region;
+      translatorHasKey = activeTr.hasApiKey;
+    } else if (activeTr.provider === "google") {
+      translatorMode = "google";
+      translatorHasKey = activeTr.hasApiKey;
+    } else if (activeTr.provider === "deepL") {
+      translatorMode = "deepL";
+      translatorHasKey = activeTr.hasApiKey;
+    } else {
+      translatorMode = "none";
+      translatorHasKey = false;
+    }
   }
 
   $effect(() => {
@@ -63,17 +133,7 @@
       playbackStore.hydrate(bootstrap);
       assetsStore.setAssets(assetList);
       assetsStore.setStorageStats(stats);
-
-      coreSettings = settingsView;
-      targetLang = settingsView.targetLang;
-      romajiStyle = settingsView.annotator.romajiStyle;
-      enableLlmRefinement = settingsView.annotator.enableLlmRefinement;
-      proxyMode = settingsView.network.proxy.mode;
-      if (settingsView.network.proxy.mode === "custom") {
-        proxyScheme = settingsView.network.proxy.scheme;
-        proxyHost = settingsView.network.proxy.host;
-        proxyPort = settingsView.network.proxy.port;
-      }
+      hydrateSettingsForm(settingsView);
     })();
 
     return () => {
@@ -109,6 +169,37 @@
     }
   }
 
+  async function runManualSearch(): Promise<void> {
+    const keyword = searchKeyword.trim() || playbackStore.activeTrack?.title || "";
+    if (!keyword) return;
+    isSearching = true;
+    try {
+      searchCandidates = await bridge.searchLyricsManual({
+        keyword,
+        artist: playbackStore.activeTrack?.artist,
+      });
+    } catch (err) {
+      statusBanner = `Manual search failed: ${(err as CoreError).message ?? String(err)}`;
+    } finally {
+      isSearching = false;
+    }
+  }
+
+  async function bindCandidate(candidate: LyricsSearchCandidate): Promise<void> {
+    if (!playbackStore.activeTrack) return;
+    try {
+      await bridge.selectLyricsCandidate(
+        playbackStore.activeTrack,
+        candidate.sourceProvider,
+        candidate.candidateId,
+      );
+      searchCandidates = [];
+      statusBanner = `Selected lyrics: ${candidate.title} (${candidate.artist})`;
+    } catch (err) {
+      statusBanner = `Failed to bind lyrics: ${(err as CoreError).message ?? String(err)}`;
+    }
+  }
+
   async function saveUiPatch(patch: Partial<DesktopUiSettings>): Promise<void> {
     const next: DesktopUiSettings = { ...overlayStore.uiSettings, ...patch };
     await bridge.updateUiSettings(next);
@@ -125,7 +216,8 @@
       ...coreSettings.network,
       proxy,
     });
-    statusBanner = "Network proxy updated.";
+    hydrateSettingsForm(await bridge.getCoreSettingsView());
+    statusBanner = "Network proxy updated and persisted.";
   }
 
   async function probeProxy(): Promise<void> {
@@ -145,7 +237,61 @@
       romajiStyle,
       enableLlmRefinement,
     });
+    hydrateSettingsForm(await bridge.getCoreSettingsView());
     statusBanner = "Japanese annotator settings applied.";
+  }
+
+  async function saveLlmProfile(): Promise<void> {
+    await bridge.saveLlmProfiles(
+      [
+        {
+          id: "default-llm",
+          displayName: llmModel || "Default LLM",
+          kind: llmKind,
+          baseUrl: llmBaseUrl.trim(),
+          apiKey: llmApiKey.trim(),
+          model: llmModel.trim(),
+          temperature: 0.3,
+          maxTokens: 2048,
+        },
+      ],
+      "default-llm",
+    );
+    llmApiKey = "";
+    hydrateSettingsForm(await bridge.getCoreSettingsView());
+    statusBanner = "LLM profile saved (API key stored in OS Credential Manager).";
+  }
+
+  async function saveTranslator(): Promise<void> {
+    let config: TranslatorConfig | undefined;
+    if (translatorMode === "llmBatch") {
+      config = {
+        provider: "llmBatch",
+        llmProfileId: coreSettings?.defaultLlmProfileId ?? "default-llm",
+        includeRubyRefinement: enableLlmRefinement,
+      };
+    } else if (translatorMode === "azure") {
+      config = {
+        provider: "azure",
+        apiKey: translatorApiKey.trim(),
+        region: translatorRegion.trim() || "eastasia",
+      };
+    } else if (translatorMode === "google") {
+      config = {
+        provider: "google",
+        apiKey: translatorApiKey.trim(),
+      };
+    } else if (translatorMode === "deepL") {
+      config = {
+        provider: "deepL",
+        apiKey: translatorApiKey.trim(),
+      };
+    }
+
+    await bridge.saveActiveTranslator(config, targetLang.trim() || "zh-CN");
+    translatorApiKey = "";
+    hydrateSettingsForm(await bridge.getCoreSettingsView());
+    statusBanner = "Translation provider saved.";
   }
 
   async function handleClearCache(scope: CacheScope): Promise<void> {
@@ -184,7 +330,7 @@
         class={["nav-item", { active: activeTab === "network" }]}
         onclick={() => (activeTab = "network")}
       >
-        Proxy & Annotator
+        Proxy & AI Services
       </button>
       <button
         type="button"
@@ -202,6 +348,13 @@
         onclick={() => void bridge.setOverlayLocked(!overlayStore.windowState.locked)}
       >
         {overlayStore.windowState.locked ? "Unlock Overlay" : "Lock Overlay"}
+      </button>
+      <button
+        type="button"
+        class="btn-secondary"
+        onclick={() => void bridge.setOverlayVisible(!overlayStore.windowState.visible)}
+      >
+        {overlayStore.windowState.visible ? "Hide Overlay" : "Show Overlay"}
       </button>
       {#if bridge.isMock && bridge.mockControls}
         <button
@@ -239,7 +392,7 @@
             <div>
               <h2>{playbackStore.activeTrack?.title ?? "No Active Track"}</h2>
               <p class="muted">
-                {playbackStore.activeTrack?.artist ?? "Start playing a track on your system"}
+                {playbackStore.activeTrack?.artist ?? "Start playing a track on your system (Spotify, Edge, etc.)"}
               </p>
             </div>
             <div class="inline-actions">
@@ -260,8 +413,53 @@
               >
                 +200ms
               </button>
+              {#if playbackStore.activeTrack}
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={() => void bridge.refetchLyrics(true)}
+                >
+                  Refetch
+                </button>
+              {/if}
             </div>
           </header>
+
+          {#if playbackStore.activeTrack}
+            <div class="search-row">
+              <input
+                type="text"
+                bind:value={searchKeyword}
+                placeholder="Manual lyrics search keyword..."
+              />
+              <button
+                type="button"
+                class="btn-secondary"
+                disabled={isSearching}
+                onclick={() => void runManualSearch()}
+              >
+                {isSearching ? "Searching..." : "Search"}
+              </button>
+            </div>
+          {/if}
+
+          {#if searchCandidates.length > 0}
+            <div class="candidate-list">
+              {#each searchCandidates as cand (cand.candidateId)}
+                <button
+                  type="button"
+                  class="lyric-row"
+                  onclick={() => void bindCandidate(cand)}
+                >
+                  <span class="lyric-main">
+                    {cand.title} — {cand.artist}
+                    <span class="badge">{cand.isSynced ? "Synced" : "Plain"}</span>
+                  </span>
+                  <span class="lyric-sub">{cand.album ?? cand.sourceProvider}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
 
           {#if playbackStore.lyrics}
             <ul class="lyric-list">
@@ -369,6 +567,14 @@
           />
           <span>Show Translation</span>
         </label>
+        <label class="checkbox-row">
+          <input
+            type="checkbox"
+            checked={overlayStore.uiSettings.autoHideWhenPaused}
+            onchange={(e) => void saveUiPatch({ autoHideWhenPaused: e.currentTarget.checked })}
+          />
+          <span>Auto-hide overlay when paused or stopped</span>
+        </label>
         <label class="field">
           <span>Font Size ({overlayStore.uiSettings.fontSizePx}px)</span>
           <input
@@ -388,6 +594,15 @@
             step="0.05"
             value={overlayStore.uiSettings.backgroundOpacity}
             oninput={(e) => void saveUiPatch({ backgroundOpacity: Number(e.currentTarget.value) })}
+          />
+        </label>
+        <label class="field">
+          <span>Global Unlock Shortcut (current: {overlayStore.uiSettings.unlockHotkey})</span>
+          <input
+            type="text"
+            value={overlayStore.uiSettings.unlockHotkey}
+            onchange={(e) => void saveUiPatch({ unlockHotkey: e.currentTarget.value.trim() })}
+            placeholder="Ctrl+Alt+L"
           />
         </label>
       </section>
@@ -446,6 +661,88 @@
             Apply Annotator Settings
           </button>
         </div>
+
+        <hr />
+
+        <h2>LLM Profile (Line Explainer & LLM Batch Translation)</h2>
+        <label class="field">
+          <span>Protocol</span>
+          <select bind:value={llmKind}>
+            <option value="openAiCompatible">OpenAI Compatible (ChatGPT / DeepSeek / Ollama)</option>
+            <option value="geminiNative">Google Gemini Native</option>
+            <option value="anthropic">Anthropic Messages</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Base URL</span>
+          <input type="text" bind:value={llmBaseUrl} placeholder="https://api.openai.com/v1" />
+        </label>
+        <label class="field">
+          <span>Model</span>
+          <input type="text" bind:value={llmModel} placeholder="gpt-4.1-mini / gemini-2.5-flash" />
+        </label>
+        <label class="field">
+          <span>
+            API Key
+            {#if llmKeyMasked}
+              <span class="badge">Stored: {llmKeyMasked}</span>
+            {/if}
+          </span>
+          <input
+            type="password"
+            bind:value={llmApiKey}
+            placeholder={llmKeyMasked ? "Leave blank to keep stored key" : "Enter API key"}
+          />
+        </label>
+        <div>
+          <button type="button" class="btn-primary" onclick={() => void saveLlmProfile()}>
+            Save LLM Profile
+          </button>
+        </div>
+
+        <hr />
+
+        <h2>Translation Provider</h2>
+        <label class="field">
+          <span>Provider</span>
+          <select bind:value={translatorMode}>
+            <option value="none">Disabled</option>
+            <option value="llmBatch">LLM Whole-Song Batch (uses Default LLM Profile)</option>
+            <option value="azure">Azure AI Translator</option>
+            <option value="google">Google Cloud Translation</option>
+            <option value="deepL">DeepL API</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Target Language</span>
+          <input type="text" bind:value={targetLang} placeholder="zh-CN" />
+        </label>
+        {#if translatorMode === "azure"}
+          <label class="field">
+            <span>Azure Region</span>
+            <input type="text" bind:value={translatorRegion} placeholder="eastasia" />
+          </label>
+        {/if}
+        {#if translatorMode === "azure" || translatorMode === "google" || translatorMode === "deepL"}
+          <label class="field">
+            <span>
+              Translator API Key
+              {#if translatorHasKey}
+                <span class="badge">Stored in Keychain</span>
+              {/if}
+            </span>
+            <input
+              type="password"
+              bind:value={translatorApiKey}
+              placeholder={translatorHasKey ? "Leave blank to keep stored key" : "Enter API key"}
+            />
+          </label>
+        {/if}
+        <div>
+          <button type="button" class="btn-primary" onclick={() => void saveTranslator()}>
+            Save Translator
+          </button>
+        </div>
       </section>
     {:else}
       <section class="panel form-stack">
@@ -456,6 +753,15 @@
               <strong>{asset.displayName}</strong>
               <p class="muted">{asset.description}</p>
               <span class="badge">Status: {asset.state.status}</span>
+              {#if assetsStore.progressById[asset.id]}
+                <p class="muted">
+                  Downloading: {formatBytes(assetsStore.progressById[asset.id].downloadedBytes)}
+                  {#if assetsStore.progressById[asset.id].totalBytes}
+                    / {formatBytes(assetsStore.progressById[asset.id].totalBytes!)}
+                  {/if}
+                  ({formatBytes(assetsStore.progressById[asset.id].speedBps)}/s)
+                </p>
+              {/if}
             </div>
             <div class="inline-actions">
               {#if asset.state.status === "notInstalled" || asset.state.status === "failed"}
@@ -465,6 +771,14 @@
                   onclick={() => void bridge.downloadAsset(asset.id)}
                 >
                   Download ({formatBytes(asset.expectedBytes)})
+                </button>
+              {:else if asset.state.status === "downloading"}
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={() => void bridge.cancelAssetDownload(asset.id)}
+                >
+                  Cancel
                 </button>
               {:else if asset.state.status === "installed"}
                 <button
@@ -618,6 +932,25 @@
   .panel-header h2 {
     margin: 0;
     font-size: 1.05rem;
+  }
+
+  .search-row {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .search-row input {
+    flex: 1;
+  }
+
+  .candidate-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.85rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px dashed var(--border-subtle);
   }
 
   .lyric-list {
