@@ -110,4 +110,16 @@ mod tests {
         let decoded: CoreError = serde_json::from_str(&json).expect("deserialize CoreError");
         assert_eq!(decoded, err);
     }
+
+    #[test]
+    fn annotator_config_deserializes_legacy_json_with_safe_defaults() {
+        let legacy_json = r#"{"romajiStyle":"kunrei","autoLoadOnJapaneseTrack":true,"enableLlmRefinement":false}"#;
+        let decoded: AnnotatorConfig =
+            serde_json::from_str(legacy_json).expect("deserialize legacy AnnotatorConfig");
+        assert_eq!(decoded.romaji_style, RomajiStyle::Kunrei);
+        assert!(decoded.auto_load_on_japanese_track);
+        assert!(!decoded.enable_llm_refinement);
+        assert_eq!(decoded.preferred_dictionary_id, None);
+        assert_eq!(decoded.idle_unload_secs, 300);
+    }
 }

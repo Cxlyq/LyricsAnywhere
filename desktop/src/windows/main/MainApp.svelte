@@ -33,7 +33,10 @@
   let proxyPort = $state<number>(10808);
   let targetLang = $state<string>("zh-CN");
   let romajiStyle = $state<RomajiStyle>("hepburn");
+  let autoLoadOnJapaneseTrack = $state<boolean>(true);
   let enableLlmRefinement = $state<boolean>(true);
+  let preferredDictionaryId = $state<string | undefined>(undefined);
+  let idleUnloadSecs = $state<number>(300);
 
   // LLM Profile form state (secrets stored in Windows Credential Manager)
   let llmKind = $state<LlmKind>("openAiCompatible");
@@ -63,7 +66,10 @@
     coreSettings = settingsView;
     targetLang = settingsView.targetLang;
     romajiStyle = settingsView.annotator.romajiStyle;
+    autoLoadOnJapaneseTrack = settingsView.annotator.autoLoadOnJapaneseTrack;
     enableLlmRefinement = settingsView.annotator.enableLlmRefinement;
+    preferredDictionaryId = settingsView.annotator.preferredDictionaryId;
+    idleUnloadSecs = settingsView.annotator.idleUnloadSecs;
     proxyMode = settingsView.network.proxy.mode;
     if (settingsView.network.proxy.mode === "custom") {
       proxyScheme = settingsView.network.proxy.scheme;
@@ -264,15 +270,31 @@
     }
   }
 
-  async function saveAnnotator(): Promise<void> {
+  async function saveAnnotator(
+    patch?: Partial<{
+      autoLoadOnJapaneseTrack: boolean;
+      preferredDictionaryId: string | undefined;
+      idleUnloadSecs: number;
+    }>,
+  ): Promise<void> {
     if (!coreSettings) return;
+    const nextAutoLoad = patch?.autoLoadOnJapaneseTrack ?? autoLoadOnJapaneseTrack;
+    const nextPreferred =
+      patch && "preferredDictionaryId" in patch
+        ? patch.preferredDictionaryId
+        : preferredDictionaryId;
+    const nextIdle = patch?.idleUnloadSecs ?? idleUnloadSecs;
+
     await bridge.updateAnnotatorConfig({
       ...coreSettings.annotator,
       romajiStyle,
+      autoLoadOnJapaneseTrack: nextAutoLoad,
       enableLlmRefinement,
+      preferredDictionaryId: nextPreferred,
+      idleUnloadSecs: Number(nextIdle),
     });
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = "Japanese annotator settings applied.";
+    statusBanner = "Japanese dictionary & annotator settings applied.";
   }
 
   async function saveLlmProfile(): Promise<void> {
@@ -798,13 +820,63 @@
       </section>
     {:else}
       <section class="panel form-stack">
-        <h2>Manageable Large Assets</h2>
+        <h2>Automatic Dictionary Management</h2>
+        <p class="muted">
+          Dictionaries are loaded automatically when a Japanese song needs Furigana, cached for instant replay, and released from memory once idle.
+        </p>
+        <label class="checkbox-row">
+          <input
+            type="checkbox"
+            checked={autoLoadOnJapaneseTrack}
+            onchange={(e) =>
+              void saveAnnotator({ autoLoadOnJapaneseTrack: e.currentTarget.checked })}
+          />
+          <span>Automatically load dictionary for Japanese songs (Recommended)</span>
+        </label>
+        <label class="field">
+          <span>Auto-release dictionary memory when idle</span>
+          <select
+            value={idleUnloadSecs}
+            onchange={(e) =>
+              void saveAnnotator({ idleUnloadSecs: Number(e.currentTarget.value) })}
+          >
+            <option value={60}>After 1 minute</option>
+            <option value={300}>After 5 minutes (Recommended)</option>
+            <option value={900}>After 15 minutes</option>
+            <option value={0}>Keep in memory (Never auto-unload)</option>
+          </select>
+        </label>
+
+        <hr />
+
+        <h2>Japanese Dictionaries</h2>
         {#each assetsStore.items as asset (asset.id)}
           <div class="asset-card">
             <div>
-              <strong>{asset.displayName}</strong>
+              <div class="inline-actions">
+                <strong>{asset.displayName}</strong>
+                {#if preferredDictionaryId === asset.id || (!preferredDictionaryId && asset.id === "ja-ipadic-v1" && (asset.state.status === "installed" || asset.state.status === "loaded"))}
+                  <span class="badge">Default</span>
+                {/if}
+              </div>
               <p class="muted">{asset.description}</p>
-              <span class="badge">Status: {asset.state.status}</span>
+              <span class="badge">
+                {#if asset.state.status === "loaded"}
+                  Active in memory
+                {:else if asset.state.status === "installed"}
+                  Ready on disk (auto-loads on demand)
+                {:else if asset.state.status === "loading"}
+                  Loading...
+                {:else if asset.state.status === "verifying"}
+                  Extracting & verifying...
+                {:else if asset.state.status === "downloading"}
+                  Downloading...
+                {:else if asset.state.status === "failed"}
+                  Failed: {asset.state.reason}
+                {:else}
+                  Not installed
+                {/if}
+              </span>
               {#if assetsStore.progressById[asset.id]}
                 <p class="muted">
                   Downloading: {formatBytes(assetsStore.progressById[asset.id].downloadedBytes)}
@@ -838,42 +910,21 @@
                 >
                   Cancel
                 </button>
-              {:else if asset.state.status === "verifying"}
-                <span class="muted">Extracting & verifying...</span>
-              {:else if asset.state.status === "loading"}
-                <span class="muted">Loading into RAM...</span>
-              {:else if asset.state.status === "installed"}
-                <button
-                  type="button"
-                  class="btn-primary"
-                  onclick={() =>
-                    void runAssetAction(`Load ${asset.displayName}`, () =>
-                      bridge.loadAsset(asset.id),
-                    )}
-                >
-                  Load into RAM
-                </button>
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  onclick={() =>
-                    void runAssetAction(`Uninstall ${asset.displayName}`, () =>
-                      bridge.uninstallAsset(asset.id),
-                    )}
-                >
-                  Uninstall
-                </button>
-              {:else if asset.state.status === "loaded"}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  onclick={() =>
-                    void runAssetAction(`Unload ${asset.displayName}`, () =>
-                      bridge.unloadAsset(asset.id),
-                    )}
-                >
-                  Unload RAM
-                </button>
+              {:else if asset.state.status === "verifying" || asset.state.status === "loading"}
+                <span class="muted">Working...</span>
+              {:else if asset.state.status === "installed" || asset.state.status === "loaded"}
+                {#if preferredDictionaryId !== asset.id}
+                  <button
+                    type="button"
+                    class="btn-primary"
+                    onclick={() =>
+                      void runAssetAction(`Set ${asset.displayName} as default`, () =>
+                        saveAnnotator({ preferredDictionaryId: asset.id }),
+                      )}
+                  >
+                    Set as Default
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="btn-secondary"
@@ -888,6 +939,37 @@
             </div>
           </div>
         {/each}
+
+        <details class="advanced-box">
+          <summary class="muted">Advanced manual memory controls</summary>
+          <div class="inline-actions" style:margin-top="0.6rem">
+            {#each assetsStore.items as asset (asset.id)}
+              {#if asset.state.status === "installed"}
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={() =>
+                    void runAssetAction(`Load ${asset.displayName}`, () =>
+                      bridge.loadAsset(asset.id),
+                    )}
+                >
+                  Preload {asset.id}
+                </button>
+              {:else if asset.state.status === "loaded"}
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={() =>
+                    void runAssetAction(`Release ${asset.displayName}`, () =>
+                      bridge.unloadAsset(asset.id),
+                    )}
+                >
+                  Release {asset.id} from RAM
+                </button>
+              {/if}
+            {/each}
+          </div>
+        </details>
 
         <hr />
 
@@ -1181,5 +1263,15 @@
 
   .error-text {
     color: #ef4444;
+  }
+
+  .advanced-box {
+    border: 1px dashed var(--border-subtle);
+    border-radius: 8px;
+    padding: 0.6rem 0.85rem;
+  }
+
+  .advanced-box summary {
+    cursor: pointer;
   }
 </style>

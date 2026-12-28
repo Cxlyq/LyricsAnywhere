@@ -137,3 +137,15 @@ pub fn spawn_sync_ticker(engine: Arc<LyricsEngine>) {
         }
     });
 }
+
+/// Spawns a low-frequency (10 s) idle watcher that automatically unloads the Japanese
+/// dictionary from RAM after `config.annotator.idle_unload_secs` of inactivity.
+pub fn spawn_idle_unload_watcher(engine: Arc<LyricsEngine>) {
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            interval.tick().await;
+            let _ = engine.unload_if_idle();
+        }
+    });
+}

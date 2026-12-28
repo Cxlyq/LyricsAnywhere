@@ -131,12 +131,20 @@ pub struct AnnotatorConfig {
     /// Preferred Romanization standard.
     #[serde(default)]
     pub romaji_style: RomajiStyle,
-    /// Automatically load an installed dictionary when a Japanese track is detected.
+    /// Automatically load an installed dictionary on cache miss when a Japanese track is detected.
     #[serde(default = "default_true")]
     pub auto_load_on_japanese_track: bool,
     /// Allow LLM batch translation responses to override Ateji (当て字) readings.
     #[serde(default = "default_true")]
     pub enable_llm_refinement: bool,
+    /// Optional preferred installed dictionary asset ID (e.g. `"ja-ipadic-v1"`).
+    /// When `None`, the engine prefers the most lightweight installed Japanese dictionary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_dictionary_id: Option<String>,
+    /// Seconds of inactivity after the last Japanese annotation before automatically unloading
+    /// the dictionary from RAM (`0` disables idle auto-unload). Defaults to `300` (5 minutes).
+    #[serde(default = "default_idle_unload_secs")]
+    pub idle_unload_secs: u64,
 }
 
 impl Default for AnnotatorConfig {
@@ -145,6 +153,8 @@ impl Default for AnnotatorConfig {
             romaji_style: RomajiStyle::Hepburn,
             auto_load_on_japanese_track: true,
             enable_llm_refinement: true,
+            preferred_dictionary_id: None,
+            idle_unload_secs: default_idle_unload_secs(),
         }
     }
 }
@@ -204,4 +214,8 @@ fn default_target_lang() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_idle_unload_secs() -> u64 {
+    300
 }

@@ -474,4 +474,23 @@ mod tests {
         assert!(json.contains("\"alwaysOnTop\":true"));
         assert!(json.contains("\"locked\":true"));
     }
+
+    #[test]
+    fn core_settings_view_serializes_annotator_lifecycle_fields() {
+        let view = CoreSettingsView {
+            network: NetConfig::default(),
+            annotator: AnnotatorConfig {
+                preferred_dictionary_id: Some("ja-ipadic-v1".to_string()),
+                idle_unload_secs: 300,
+                ..AnnotatorConfig::default()
+            },
+            target_lang: "zh-CN".to_string(),
+            default_llm_profile_id: None,
+            llm_profiles: Vec::new(),
+            active_translator: None,
+        };
+        let json = serde_json::to_string(&view).expect("serialize CoreSettingsView");
+        assert!(json.contains("\"preferredDictionaryId\":\"ja-ipadic-v1\""));
+        assert!(json.contains("\"idleUnloadSecs\":300"));
+    }
 }

@@ -243,6 +243,8 @@ export interface AnnotatorConfig {
   romajiStyle: RomajiStyle;
   autoLoadOnJapaneseTrack: boolean;
   enableLlmRefinement: boolean;
+  preferredDictionaryId?: string;
+  idleUnloadSecs: number;
 }
 
 export type CacheScope =

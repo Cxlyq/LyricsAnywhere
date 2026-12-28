@@ -147,7 +147,7 @@
 ### 4.5 配置、资源与错误（`config.rs`、`asset.rs`、`error.rs`）
 - `ProxyConfig` *（内部标签字段 `"mode"`）*：`{ mode: "direct" } | { mode: "system" } | { mode: "custom", scheme: "http" | "https" | "socks5", host, port, username?, password? }`
 - `NetConfig`：`{ proxy, connectTimeoutMs, requestTimeoutMs, maxRetries, userAgent }`
-- `AnnotatorConfig`：`{ romajiStyle, autoLoadOnJapaneseTrack, enableLlmRefinement }`
+- `AnnotatorConfig`：`{ romajiStyle, autoLoadOnJapaneseTrack, enableLlmRefinement, preferredDictionaryId?, idleUnloadSecs }`
 - `CacheScope`：`"all" | "lyrics" | "annotations" | "translations" | "explanations"`
 - `StorageStats`：`{ cacheBytes, userdataBytes, assetsBytes }`
 - `AssetState` *（内部标签字段 `"status"`）*：`notInstalled` | `downloading { downloadedBytes, totalBytes? }` | `verifying` | `installed { installedBytes }` | `loading` | `loaded { installedBytes }` | `failed { reason }`

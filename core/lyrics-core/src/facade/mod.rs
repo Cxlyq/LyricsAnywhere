@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use lyrics_types::{
@@ -14,9 +15,11 @@ use lyrics_types::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::assets::manifest::required_free_ram_bytes;
 use crate::assets::AssetManager;
 use crate::ja_annotator::{
-    JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION, OFFLINE_ANNOTATOR_VERSION,
+    document_needs_japanese_annotation, JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION,
+    OFFLINE_ANNOTATOR_VERSION,
 };
 use crate::llm::{build_llm_provider, LlmProvider, LyricExplainer};
 use crate::lyrics::{LyricProvider, LyricsService};
@@ -34,9 +37,16 @@ pub trait CoreEventListener: Send + Sync + 'static {
     fn on_event(&self, event: CoreEvent);
 }
 
+/// Optional platform-injected callback returning currently available OS physical RAM in bytes.
+///
+/// Used by [`LyricsEngine`] before auto-loading large dictionaries so low-memory devices
+/// gracefully fall back to a lighter dictionary or skip loading instead of risking OOM.
+pub type AvailableRamProvider = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
+
 /// Unified entry point owning all decoupled core subsystems and cancellation lifecycles.
 pub struct LyricsEngine {
     config: RwLock<CoreConfig>,
+    clock: Arc<dyn Clock>,
     net: NetClient,
     storage: Arc<StorageManager>,
     assets: AssetManager,
@@ -46,6 +56,8 @@ pub struct LyricsEngine {
     lyrics: LyricsService,
     media_sync: MediaSyncEngine,
     active_track_cancel: Mutex<CancellationToken>,
+    last_annotator_use_ms: AtomicI64,
+    available_ram_provider: RwLock<Option<AvailableRamProvider>>,
     listener: Arc<dyn CoreEventListener>,
 }
 
@@ -74,9 +86,10 @@ impl LyricsEngine {
         let explainer = LyricExplainer::new(storage.clone(), listener.clone());
         let translator = TranslationService::new(storage.clone());
         let lyrics = LyricsService::new(storage.clone(), net.clone());
-        let media_sync = MediaSyncEngine::with_clock(clock, debounce_ms);
+        let media_sync = MediaSyncEngine::with_clock(clock.clone(), debounce_ms);
         Ok(Self {
             config: RwLock::new(config),
+            clock,
             net,
             storage,
             assets,
@@ -86,8 +99,22 @@ impl LyricsEngine {
             lyrics,
             media_sync,
             active_track_cancel: Mutex::new(CancellationToken::new()),
+            last_annotator_use_ms: AtomicI64::new(0),
+            available_ram_provider: RwLock::new(None),
             listener,
         })
+    }
+
+    /// Registers an OS-provided callback reporting currently available physical RAM in bytes.
+    pub fn set_available_ram_provider(&self, provider: AvailableRamProvider) -> CoreResult<()> {
+        let mut guard = self.available_ram_provider.write().map_err(|_| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                "Available RAM provider lock poisoned",
+            )
+        })?;
+        *guard = Some(provider);
+        Ok(())
     }
 
     /// Returns a cloned snapshot of the active [`CoreConfig`].
@@ -183,6 +210,8 @@ impl LyricsEngine {
                     );
                 }
                 let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                self.last_annotator_use_ms
+                    .store(self.clock.now_ms(), Ordering::Relaxed);
                 self.assets
                     .set_memory_state(asset_id, AssetState::Loaded { installed_bytes })
             }
@@ -200,6 +229,7 @@ impl LyricsEngine {
     pub fn unload_asset(&self, asset_id: &str) -> CoreResult<()> {
         if self.ja_annotator.loaded_asset_id().as_deref() == Some(asset_id) {
             let _ = self.ja_annotator.unload()?;
+            self.last_annotator_use_ms.store(0, Ordering::Relaxed);
             if let Some(path) = self.assets.installed_asset_path(asset_id)? {
                 let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 self.assets
@@ -212,6 +242,7 @@ impl LyricsEngine {
     /// Releases resident heavy assets (such as the Japanese dictionary) under OS memory pressure
     /// (e.g. Android `ComponentCallbacks2.onTrimMemory`).
     pub fn on_memory_pressure(&self) -> CoreResult<()> {
+        self.last_annotator_use_ms.store(0, Ordering::Relaxed);
         if let Some(unloaded_id) = self.ja_annotator.unload()? {
             if let Ok(Some(path)) = self.assets.installed_asset_path(&unloaded_id) {
                 let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -223,18 +254,56 @@ impl LyricsEngine {
         Ok(())
     }
 
+    /// Unloads the resident Japanese dictionary if it has been idle for at least
+    /// `config.annotator.idle_unload_secs` seconds.
+    ///
+    /// Returns `Ok(true)` when a dictionary was unloaded, or `Ok(false)` when idle unloading
+    /// is disabled (`0`), no dictionary is loaded, or the idle window has not elapsed yet.
+    pub fn unload_if_idle(&self) -> CoreResult<bool> {
+        let idle_secs = self.config()?.annotator.idle_unload_secs;
+        if idle_secs == 0 || !self.ja_annotator.is_loaded() {
+            return Ok(false);
+        }
+
+        let last_used = self.last_annotator_use_ms.load(Ordering::Relaxed);
+        if last_used <= 0 {
+            return Ok(false);
+        }
+
+        let idle_ms = i64::try_from(idle_secs.saturating_mul(1_000)).unwrap_or(i64::MAX);
+        let elapsed_ms = self.clock.now_ms().saturating_sub(last_used);
+        if elapsed_ms >= idle_ms {
+            self.on_memory_pressure()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Returns a reference to the Japanese Furigana & Romaji [`JapaneseAnnotator`].
     pub fn ja_annotator(&self) -> &JapaneseAnnotator {
         &self.ja_annotator
     }
 
-    /// Updates Japanese annotator preferences (including the single `enable_llm_refinement` switch).
+    /// Updates Japanese annotator preferences (including `enable_llm_refinement`,
+    /// `preferred_dictionary_id`, and `idle_unload_secs`).
     pub fn update_annotator_config(&self, annotator_config: AnnotatorConfig) -> CoreResult<()> {
-        let mut guard = self
-            .config
-            .write()
-            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
-        guard.annotator = annotator_config;
+        let preferred_changed_to = {
+            let mut guard = self.config.write().map_err(|_| {
+                CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned")
+            })?;
+            let next_pref = annotator_config.preferred_dictionary_id.clone();
+            guard.annotator = annotator_config;
+            next_pref
+        };
+
+        if let (Some(target_id), Some(loaded_id)) = (
+            preferred_changed_to.as_deref(),
+            self.ja_annotator.loaded_asset_id(),
+        ) {
+            if loaded_id != target_id {
+                let _ = self.unload_asset(&loaded_id);
+            }
+        }
         Ok(())
     }
 
@@ -406,8 +475,19 @@ impl LyricsEngine {
             return Ok(cached);
         }
 
+        // Cache miss: lazily auto-load an installed Japanese dictionary only when the track
+        // actually needs Japanese annotation and memory budget permits.
+        if annotator_cfg.auto_load_on_japanese_track
+            && document_needs_japanese_annotation(doc)
+            && !self.ja_annotator.is_loaded()
+        {
+            let _ = self.try_autoload_installed_japanese_dict(&annotator_cfg);
+        }
+
         let result = self.ja_annotator.annotate_document(doc, style)?;
         if result.status == AnnotationStatus::Ready {
+            self.last_annotator_use_ms
+                .store(self.clock.now_ms(), Ordering::Relaxed);
             let _ = self.storage.cache().put_annotation(&offline_key, &result);
         }
         self.emit(CoreEvent::AnnotationReady(result.clone()));
@@ -637,16 +717,6 @@ impl LyricsEngine {
             return;
         }
 
-        // Auto-load an installed Japanese dictionary on demand when configured.
-        if let Ok(cfg) = self.config() {
-            if cfg.annotator.auto_load_on_japanese_track
-                && doc.language_hint.as_deref() == Some("ja")
-                && !self.ja_annotator.is_loaded()
-            {
-                let _ = self.try_autoload_installed_japanese_dict();
-            }
-        }
-
         if let Err(err) = self.annotate_lyrics(&doc) {
             if err.code != ErrorCode::Cancelled {
                 self.emit(CoreEvent::ErrorOccurred(err));
@@ -672,13 +742,53 @@ impl LyricsEngine {
         }
     }
 
-    fn try_autoload_installed_japanese_dict(&self) -> CoreResult<bool> {
+    fn available_ram_bytes(&self) -> Option<u64> {
+        self.available_ram_provider
+            .read()
+            .ok()
+            .and_then(|guard| guard.as_ref().and_then(|provider| provider()))
+    }
+
+    fn try_autoload_installed_japanese_dict(
+        &self,
+        annotator_cfg: &AnnotatorConfig,
+    ) -> CoreResult<bool> {
+        let available_ram = self.available_ram_bytes();
         let assets = self.assets.list_assets()?;
-        for asset in assets {
-            if asset.kind == AssetKind::JapaneseDictionary
-                && matches!(asset.state, AssetState::Installed { .. })
-            {
-                self.load_asset(&asset.id)?;
+
+        let mut installed: Vec<(String, u64)> = assets
+            .into_iter()
+            .filter_map(|asset| {
+                if asset.kind != AssetKind::JapaneseDictionary {
+                    return None;
+                }
+                match asset.state {
+                    AssetState::Installed { installed_bytes } => Some((asset.id, installed_bytes)),
+                    _ => None,
+                }
+            })
+            .collect();
+
+        if installed.is_empty() {
+            return Ok(false);
+        }
+
+        // Order: user's preferred dictionary first, then smallest installed dictionaries first
+        // so lightweight IPADIC (~8 MB) is preferred as safe fallback over UniDic (~402 MB).
+        installed.sort_by_key(|(id, bytes)| {
+            let is_preferred =
+                annotator_cfg.preferred_dictionary_id.as_deref() == Some(id.as_str());
+            (!is_preferred, *bytes)
+        });
+
+        for (asset_id, installed_bytes) in installed {
+            if let Some(avail) = available_ram {
+                let required = required_free_ram_bytes(&asset_id, installed_bytes);
+                if avail < required {
+                    continue;
+                }
+            }
+            if self.load_asset(&asset_id).is_ok() {
                 return Ok(true);
             }
         }
@@ -1018,5 +1128,211 @@ mod tests {
         let token_b = engine.current_track_cancel_token();
         assert!(token_a.is_cancelled());
         assert!(!token_b.is_cancelled());
+    }
+
+    fn write_tiny_vibrato_dict_file(dest: &std::path::Path) {
+        use std::io::Cursor;
+        use vibrato::SystemDictionaryBuilder;
+
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).expect("create assets_dir");
+        }
+        let dict = SystemDictionaryBuilder::from_readers(
+            Cursor::new(
+                "運命,1,1,100,名詞,一般,*,*,*,*,運命,ウンメイ,ウンメイ\n\
+                 光,1,1,100,名詞,一般,*,*,*,*,光,ヒカリ,ヒカリ\n",
+            ),
+            Cursor::new("2 2\n0 1 0\n1 0 0\n"),
+            Cursor::new("DEFAULT 0 1 0\nKANJI 0 0 2\n0x4E00..0x9FFF KANJI\n"),
+            Cursor::new(
+                "DEFAULT,0,0,5000,名詞,一般,*,*,*,*,*,*,*\n\
+                 KANJI,0,0,5000,名詞,一般,*,*,*,*,*,*,*\n",
+            ),
+        )
+        .expect("build tiny vibrato dict");
+        let mut out = fs::File::create(dest).expect("create dict file");
+        dict.write(&mut out).expect("write dict binary");
+    }
+
+    #[test]
+    fn auto_loads_on_cache_miss_skips_on_cache_hit_and_unloads_after_idle_timeout() {
+        use crate::assets::{ASSET_ID_JA_IPADIC, ASSET_ID_JA_UNIDIC};
+        use crate::media_sync::MockClock;
+
+        let dir = tempdir().expect("create tempdir");
+        let mut cfg = sample_config(dir.path());
+        cfg.annotator.idle_unload_secs = 300;
+        cfg.annotator.auto_load_on_japanese_track = true;
+
+        // Pre-install a lightweight IPADIC dictionary file on disk (initially unloaded).
+        let ipadic_path = dir.path().join("assets").join("ipadic-mecab-2_7_0.dic.zst");
+        write_tiny_vibrato_dict_file(&ipadic_path);
+
+        let clock = Arc::new(MockClock::new(1_000_000));
+        let listener = Arc::new(RecordingListener::new());
+        let engine = LyricsEngine::with_clock(cfg, listener, clock.clone(), 0).expect("init");
+
+        assert!(!engine.ja_annotator().is_loaded());
+
+        // 1. Non-Japanese track must NEVER load the Japanese dictionary.
+        let en_track = TrackIdentity {
+            title: "Hello".to_string(),
+            artist: "World".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "spotify".to_string(),
+        };
+        let en_doc = engine
+            .import_manual_lyrics(&en_track, "[00:01.00]Hello world")
+            .expect("import en");
+        let en_res = engine.annotate_lyrics(&en_doc).expect("annotate en");
+        assert_eq!(en_res.status, AnnotationStatus::NotApplicable);
+        assert!(!engine.ja_annotator().is_loaded());
+
+        // 2. First uncached Japanese track auto-loads IPADIC and annotates.
+        let ja_track_1 = TrackIdentity {
+            title: "Unmei".to_string(),
+            artist: "Test".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "spotify".to_string(),
+        };
+        let mut ja_doc_1 = engine
+            .import_manual_lyrics(&ja_track_1, "[00:01.00]運命")
+            .expect("import ja 1");
+        ja_doc_1.language_hint = Some("ja".to_string());
+
+        let res_1 = engine.annotate_lyrics(&ja_doc_1).expect("annotate ja 1");
+        assert_eq!(res_1.status, AnnotationStatus::Ready);
+        assert_eq!(res_1.lines[0].full_romaji, "unmei");
+        assert_eq!(
+            engine.ja_annotator().loaded_asset_id().as_deref(),
+            Some(ASSET_ID_JA_IPADIC)
+        );
+
+        // 3. Before 300s elapses, `unload_if_idle` keeps the dictionary warm.
+        clock.advance(299_000);
+        assert!(!engine.unload_if_idle().expect("idle check before timeout"));
+        assert!(engine.ja_annotator().is_loaded());
+
+        // 4. At 300s idle, `unload_if_idle` automatically releases RAM and resets asset state.
+        clock.advance(1_000);
+        assert!(engine.unload_if_idle().expect("idle check at timeout"));
+        assert!(!engine.ja_annotator().is_loaded());
+        let assets = engine.list_assets().expect("list assets");
+        let ipadic = assets
+            .iter()
+            .find(|a| a.id == ASSET_ID_JA_IPADIC)
+            .expect("ipadic entry");
+        assert!(matches!(ipadic.state, AssetState::Installed { .. }));
+
+        // 5. Replaying the same cached Japanese track hits `cache.db` WITHOUT reloading RAM!
+        let cached_res = engine
+            .annotate_lyrics(&ja_doc_1)
+            .expect("annotate cached ja 1");
+        assert_eq!(cached_res.status, AnnotationStatus::Ready);
+        assert_eq!(cached_res.lines[0].full_romaji, "unmei");
+        assert!(!engine.ja_annotator().is_loaded());
+
+        // 6. A new uncached Japanese track auto-loads IPADIC again.
+        let ja_track_2 = TrackIdentity {
+            title: "Hikari".to_string(),
+            artist: "Test".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "spotify".to_string(),
+        };
+        let mut ja_doc_2 = engine
+            .import_manual_lyrics(&ja_track_2, "[00:01.00]光")
+            .expect("import ja 2");
+        ja_doc_2.language_hint = Some("ja".to_string());
+        let res_2 = engine.annotate_lyrics(&ja_doc_2).expect("annotate ja 2");
+        assert_eq!(res_2.status, AnnotationStatus::Ready);
+        assert_eq!(res_2.lines[0].full_romaji, "hikari");
+        assert!(engine.ja_annotator().is_loaded());
+
+        // 7. Setting `idle_unload_secs = 0` disables idle auto-unload indefinitely.
+        let mut updated_cfg = engine.config().expect("cfg").annotator;
+        updated_cfg.idle_unload_secs = 0;
+        engine
+            .update_annotator_config(updated_cfg)
+            .expect("disable idle unload");
+        clock.advance(3_600_000);
+        assert!(!engine.unload_if_idle().expect("disabled idle unload"));
+        assert!(engine.ja_annotator().is_loaded());
+
+        // 8. Switching preferred dictionary unloads the previous one cleanly.
+        let mut switch_cfg = engine.config().expect("cfg").annotator;
+        switch_cfg.preferred_dictionary_id = Some(ASSET_ID_JA_UNIDIC.to_string());
+        engine
+            .update_annotator_config(switch_cfg)
+            .expect("switch preferred");
+        assert!(!engine.ja_annotator().is_loaded());
+    }
+
+    #[test]
+    fn memory_budget_falls_back_to_lightweight_dictionary_and_degrades_on_low_ram() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        use crate::assets::{ASSET_ID_JA_IPADIC, ASSET_ID_JA_UNIDIC};
+        use crate::media_sync::MockClock;
+
+        let dir = tempdir().expect("create tempdir");
+        let mut cfg = sample_config(dir.path());
+        cfg.annotator.preferred_dictionary_id = Some(ASSET_ID_JA_UNIDIC.to_string());
+
+        // Install both IPADIC and UniDic files on disk.
+        write_tiny_vibrato_dict_file(&dir.path().join("assets").join("ipadic-mecab-2_7_0.dic.zst"));
+        write_tiny_vibrato_dict_file(&dir.path().join("assets").join("unidic-cwj-3_1_1.dic.zst"));
+
+        let avail_ram = Arc::new(AtomicU64::new(500 * 1024 * 1024)); // 500 MB free
+        let avail_clone = avail_ram.clone();
+
+        let clock = Arc::new(MockClock::new(2_000_000));
+        let listener = Arc::new(RecordingListener::new());
+        let engine = LyricsEngine::with_clock(cfg, listener, clock, 0).expect("init");
+        engine
+            .set_available_ram_provider(Arc::new(move || Some(avail_clone.load(Ordering::Relaxed))))
+            .expect("set ram provider");
+
+        // 500 MB free is below UniDic's 2.5 GB threshold, so engine safely falls back to IPADIC!
+        let track_1 = TrackIdentity {
+            title: "Fallback".to_string(),
+            artist: "Test".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "spotify".to_string(),
+        };
+        let mut doc_1 = engine
+            .import_manual_lyrics(&track_1, "[00:01.00]運命")
+            .expect("import 1");
+        doc_1.language_hint = Some("ja".to_string());
+
+        let res_1 = engine.annotate_lyrics(&doc_1).expect("annotate fallback");
+        assert_eq!(res_1.status, AnnotationStatus::Ready);
+        assert_eq!(
+            engine.ja_annotator().loaded_asset_id().as_deref(),
+            Some(ASSET_ID_JA_IPADIC)
+        );
+
+        // Now drop available RAM to 50 MB (below IPADIC's 200 MB threshold) and unload.
+        engine.on_memory_pressure().expect("unload");
+        avail_ram.store(50 * 1024 * 1024, Ordering::Relaxed);
+
+        let track_2 = TrackIdentity {
+            title: "LowRam".to_string(),
+            artist: "Test".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "spotify".to_string(),
+        };
+        let mut doc_2 = engine
+            .import_manual_lyrics(&track_2, "[00:01.00]光")
+            .expect("import 2");
+        doc_2.language_hint = Some("ja".to_string());
+
+        let res_2 = engine.annotate_lyrics(&doc_2).expect("annotate low ram");
+        assert_eq!(res_2.status, AnnotationStatus::DictionaryNotReady);
+        assert!(!engine.ja_annotator().is_loaded());
     }
 }
