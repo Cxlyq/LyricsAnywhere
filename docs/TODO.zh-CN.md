@@ -64,8 +64,8 @@
 - [x] 实现 LLM 当て字注音覆盖合并接口与单元测试
 
 ### M5：第三方翻译与 LLM 单句精讲（`translator` & `llm`）
-- [ ] 分支 `feat/core-llm-provider`：实现 `OpenAiCompatibleProvider`（ChatGPT / DeepSeek / Ollama 等）与 `GeminiNativeProvider`，支持 SSE 流式输出
-- [ ] 实现 `LyricExplainer`（带前后文上下文 Prompt、流式吐字事件、结构化解析与缓存）
+- [x] 分支 `feat/core-llm-provider`：实现 `OpenAiCompatibleProvider`（ChatGPT / DeepSeek / Ollama 等）与 `GeminiNativeProvider`，支持 SSE 流式输出
+- [x] 实现 `LyricExplainer`（带前后文上下文 Prompt、流式吐字事件、结构化解析与缓存）
 - [ ] 分支 `feat/core-translator`：实现 `LlmBatchTranslator`（整曲上下文 JSON 翻译 + 行数校验 + 可选当て字精校）
 - [ ] 实现传统机翻适配器（Azure / Google / DeepL / Custom HTTP）及 WireMock 集成测试
 
@@ -105,5 +105,6 @@
 | 2026-12-28 | M3 | 在 `feat/core-media-sync` 完成 `media_sync` 模块（`Clock`/`SystemClock`/`MockClock`、切歌防抖、旧时间戳保护、倍速/暂停/Seek 插值、二分定位与间奏检测、`UserDataStore` 单曲偏移持久化）并接入 `LyricsEngine`，全部 29 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-assets-manager` 启动 M4（大型资源包生命周期管理 + 日语注音引擎）。 |
 | 2026-12-28 | M4 | 在 `feat/core-assets-manager` 完成 `assets::AssetManager`（资源清单、经由 `net` 代理的 HTTP 206 断点续传、进度/状态事件、SHA-256 校验、原子落盘、离线导入与 `unload → delete` 安全卸载）并接入 `LyricsEngine`，全部 31 项测试通过。 | 下一步：从 `main` 切出 `feat/core-ja-annotator` 实现 Vibrato 日语注音、Ruby 对齐、罗马音与 LLM 当て字融合。 |
 | 2026-12-28 | M4 | 在 `feat/core-ja-annotator` 完成 `ja_annotator`（纯 Rust `vibrato` + `ruzstd`、热加载/卸载与 `on_memory_pressure`、汉字/送假名精准 Ruby 对齐、Hepburn/Kunrei 罗马音及助词 `は/へ/を`、三层优先级守恒融合、分层缓存与 `enable_llm_refinement` 唯一总开关），全部 36 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5（大模型协议适配、流式单句精讲与批量翻译）。 |
+| 2026-12-28 | M5 | 在 `feat/core-llm-provider` 完成纯协议层 `llm::LlmProvider`（OpenAI 兼容 / Gemini 原生 / Anthropic + 增量 SSE 流式拆包）与按需单句精讲 `LyricExplainer`（前后文上下文、流式事件、缓存与 Markdown 降级）并接入 `LyricsEngine`，全部 40 项测试通过。 | 下一步：从 `main` 切出 `feat/core-translator` 实现整曲批量翻译、独立当て字精校与传统机翻适配器。 |
 | 2026-12-28 | M2 | 修复 `lrc_parser` 逐字增强 LRC 解析中未闭合/字面量 `<`（如 `<3`、`<music>`）贪婪吞噬后续 `<mm:ss.xx>` 时间戳及拆分同时间戳片段的缺陷（`fix/core-lrc-inline-angle-bracket`），补充对应回归单测，全部 25 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-media-sync` 启动 M3。 |
 | 2026-12-28 | M4 | 修复 `AssetManager::import_local_asset` 在 SHA-256 校验或落盘失败时状态卡死在 `AssetState::Verifying` 且未清理 `.tmp` 临时文件的缺陷（`fix/core-assets-import-fail-state`），补充状态恢复回归单测，全部 37 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5。 |

@@ -6,9 +6,10 @@ use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
     AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetState, CacheScope,
-    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, LineRubyOverride, LyricDocument,
-    LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig,
-    RomajiStyle, StorageStats, SyncSnapshot, TrackIdentity,
+    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest, LineExplanation,
+    LineRubyOverride, LlmProfile, LyricDocument, LyricsQuery, LyricsSearchCandidate,
+    ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle, StorageStats, SyncSnapshot,
+    TrackIdentity,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -16,6 +17,7 @@ use crate::assets::AssetManager;
 use crate::ja_annotator::{
     JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION, OFFLINE_ANNOTATOR_VERSION,
 };
+use crate::llm::{build_llm_provider, LlmProvider, LyricExplainer};
 use crate::lyrics::{LyricProvider, LyricsService};
 use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
@@ -37,6 +39,7 @@ pub struct LyricsEngine {
     storage: Arc<StorageManager>,
     assets: AssetManager,
     ja_annotator: JapaneseAnnotator,
+    explainer: LyricExplainer,
     lyrics: LyricsService,
     media_sync: MediaSyncEngine,
     listener: Arc<dyn CoreEventListener>,
@@ -64,6 +67,7 @@ impl LyricsEngine {
         let net = NetClient::new(config.network.clone())?;
         let assets = AssetManager::new(config.storage.clone(), net.clone(), listener.clone());
         let ja_annotator = JapaneseAnnotator::new();
+        let explainer = LyricExplainer::new(storage.clone(), listener.clone());
         let lyrics = LyricsService::new(storage.clone(), net.clone());
         let media_sync = MediaSyncEngine::with_clock(clock, debounce_ms);
         Ok(Self {
@@ -72,6 +76,7 @@ impl LyricsEngine {
             storage,
             assets,
             ja_annotator,
+            explainer,
             lyrics,
             media_sync,
             listener,
@@ -224,6 +229,62 @@ impl LyricsEngine {
             .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
         guard.annotator = annotator_config;
         Ok(())
+    }
+
+    /// Updates configured LLM profiles and default profile selection in memory.
+    pub fn update_llm_profiles(
+        &self,
+        profiles: Vec<LlmProfile>,
+        default_profile_id: Option<String>,
+    ) -> CoreResult<()> {
+        let mut guard = self
+            .config
+            .write()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
+        guard.llm_profiles = profiles;
+        guard.default_llm_profile_id = default_profile_id;
+        Ok(())
+    }
+
+    /// Explains a user-selected lyric line on demand using the configured LLM profile,
+    /// streaming chunks via [`CoreEvent::ExplainStreamChunk`] and caching results in `cache.db`.
+    pub async fn explain_line(
+        &self,
+        req: &ExplainLineRequest,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LineExplanation> {
+        let provider = self.resolve_llm_provider(req.llm_profile_id.as_deref())?;
+        self.explainer
+            .explain_line(req, provider.as_ref(), cancel)
+            .await
+    }
+
+    pub(crate) fn resolve_llm_provider(
+        &self,
+        explicit_profile_id: Option<&str>,
+    ) -> CoreResult<Arc<dyn LlmProvider>> {
+        let cfg = self.config()?;
+        let target_id = explicit_profile_id
+            .or(cfg.default_llm_profile_id.as_deref())
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorCode::InvalidConfig,
+                    "No LLM profile specified and no default_llm_profile_id configured",
+                )
+            })?;
+
+        let profile = cfg
+            .llm_profiles
+            .into_iter()
+            .find(|p| p.id == target_id)
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorCode::InvalidConfig,
+                    format!("Configured LLM profile '{target_id}' not found"),
+                )
+            })?;
+
+        build_llm_provider(profile, self.net.clone())
     }
 
     /// Produces Japanese Furigana & Romaji annotations for `doc` using layered cache composition:
