@@ -115,6 +115,17 @@
         playbackStore.handleCoreEvent(evt);
         explainerStore.handleCoreEvent(evt);
         assetsStore.handleCoreEvent(evt);
+        if (
+          evt.event === "assetStateChanged" &&
+          (evt.payload.state.status === "installed" ||
+            evt.payload.state.status === "loaded" ||
+            evt.payload.state.status === "notInstalled")
+        ) {
+          void bridge
+            .getStorageStats()
+            .then((nextStats) => assetsStore.setStorageStats(nextStats))
+            .catch(() => {});
+        }
       });
       unsubDesktop = await bridge.onDesktopEvent((evt) => {
         overlayStore.handleDesktopEvent(evt);
@@ -321,6 +332,21 @@
     await bridge.clearCache(scope);
     assetsStore.setStorageStats(await bridge.getStorageStats());
     statusBanner = `Cleared ${scope} cache.`;
+  }
+
+  async function runAssetAction(
+    label: string,
+    action: () => Promise<unknown>,
+  ): Promise<void> {
+    try {
+      await action();
+      assetsStore.setStorageStats(await bridge.getStorageStats());
+      statusBanner = `${label} completed.`;
+    } catch (err) {
+      const coreErr = err as CoreError;
+      const detail = coreErr.detail ? ` — ${coreErr.detail}` : "";
+      statusBanner = `${label} failed: ${coreErr.message ?? String(err)}${detail}`;
+    }
   }
 </script>
 
@@ -794,7 +820,10 @@
                 <button
                   type="button"
                   class="btn-primary"
-                  onclick={() => void bridge.downloadAsset(asset.id)}
+                  onclick={() =>
+                    void runAssetAction(`Download ${asset.displayName}`, () =>
+                      bridge.downloadAsset(asset.id),
+                    )}
                 >
                   Download ({formatBytes(asset.expectedBytes)})
                 </button>
@@ -802,22 +831,35 @@
                 <button
                   type="button"
                   class="btn-secondary"
-                  onclick={() => void bridge.cancelAssetDownload(asset.id)}
+                  onclick={() =>
+                    void runAssetAction(`Cancel ${asset.displayName}`, () =>
+                      bridge.cancelAssetDownload(asset.id),
+                    )}
                 >
                   Cancel
                 </button>
+              {:else if asset.state.status === "verifying"}
+                <span class="muted">Extracting & verifying...</span>
+              {:else if asset.state.status === "loading"}
+                <span class="muted">Loading into RAM...</span>
               {:else if asset.state.status === "installed"}
                 <button
                   type="button"
                   class="btn-primary"
-                  onclick={() => void bridge.loadAsset(asset.id)}
+                  onclick={() =>
+                    void runAssetAction(`Load ${asset.displayName}`, () =>
+                      bridge.loadAsset(asset.id),
+                    )}
                 >
                   Load into RAM
                 </button>
                 <button
                   type="button"
                   class="btn-secondary"
-                  onclick={() => void bridge.uninstallAsset(asset.id)}
+                  onclick={() =>
+                    void runAssetAction(`Uninstall ${asset.displayName}`, () =>
+                      bridge.uninstallAsset(asset.id),
+                    )}
                 >
                   Uninstall
                 </button>
@@ -825,14 +867,20 @@
                 <button
                   type="button"
                   class="btn-secondary"
-                  onclick={() => void bridge.unloadAsset(asset.id)}
+                  onclick={() =>
+                    void runAssetAction(`Unload ${asset.displayName}`, () =>
+                      bridge.unloadAsset(asset.id),
+                    )}
                 >
                   Unload RAM
                 </button>
                 <button
                   type="button"
                   class="btn-secondary"
-                  onclick={() => void bridge.uninstallAsset(asset.id)}
+                  onclick={() =>
+                    void runAssetAction(`Uninstall ${asset.displayName}`, () =>
+                      bridge.uninstallAsset(asset.id),
+                    )}
                 >
                   Uninstall
                 </button>

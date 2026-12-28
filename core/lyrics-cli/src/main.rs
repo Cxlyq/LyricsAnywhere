@@ -13,8 +13,9 @@ use lyrics_core::{
     CoreConfig, CoreEvent, CoreEventListener, LyricsEngine, MockClock, CONTRACT_SCHEMA_VERSION,
 };
 use lyrics_types::{
-    AnnotatorConfig, CacheScope, LineRubyOverride, LyricsQuery, MediaPlaybackInput, NetConfig,
-    PlaybackStatus, ProxyConfig, ProxyScheme, RubySegment, StoragePaths, TrackIdentity,
+    AnnotatorConfig, CacheScope, LineRubyOverride, LyricDocument, LyricLine, LyricsQuery,
+    MediaPlaybackInput, NetConfig, PlaybackStatus, ProxyConfig, ProxyScheme, RomajiStyle,
+    RubySegment, StoragePaths, TrackIdentity,
 };
 use tempfile::tempdir;
 use tokio_util::sync::CancellationToken;
@@ -53,6 +54,7 @@ async fn main() {
         "demo" => run_e2e_demo().await,
         "info" => run_info(),
         "fetch" => run_live_fetch(&args[1..]).await,
+        "annotate" => run_annotate(&args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -78,6 +80,9 @@ fn print_usage() {
         "  lyrics-cli info                                         Print schema & asset catalog"
     );
     println!("  lyrics-cli fetch --title <T> --artist <A> [--proxy <P>] Live LRCLIB query");
+    println!(
+        "  lyrics-cli annotate --dict <PATH> --text <TEXT>         Test Vibrato Furigana & Romaji"
+    );
 }
 
 fn run_info() -> Result<(), String> {
@@ -343,6 +348,70 @@ async fn run_live_fetch(args: &[String]) -> Result<(), String> {
     );
     for line in doc.lines.iter().take(5) {
         println!("  [{:?}ms] {}", line.start_ms, line.text);
+    }
+    Ok(())
+}
+
+fn run_annotate(args: &[String]) -> Result<(), String> {
+    let mut dict_path = String::new();
+    let mut text = String::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dict" if i + 1 < args.len() => {
+                dict_path = args[i + 1].clone();
+                i += 2;
+            }
+            "--text" if i + 1 < args.len() => {
+                text = args[i + 1].clone();
+                i += 2;
+            }
+            other => return Err(format!("Unknown option '{other}'")),
+        }
+    }
+
+    if dict_path.is_empty() || text.is_empty() {
+        return Err("Both --dict and --text are required".to_string());
+    }
+
+    let annotator = lyrics_core::JapaneseAnnotator::new();
+    annotator
+        .load_from_file("cli-dict", std::path::Path::new(&dict_path))
+        .map_err(|e| format!("{e} ({:?})", e.detail))?;
+
+    let doc = LyricDocument {
+        id: "cli-doc".to_string(),
+        track_fingerprint: "cli-fp".to_string(),
+        source_provider: "cli".to_string(),
+        is_synced: false,
+        lines: vec![LyricLine {
+            index: 0,
+            start_ms: None,
+            end_ms: None,
+            text,
+            embedded_translation: None,
+            words: None,
+        }],
+        raw_lrc: None,
+        language_hint: Some("ja".to_string()),
+    };
+
+    let res = annotator
+        .annotate_document(&doc, RomajiStyle::Hepburn)
+        .map_err(|e| e.to_string())?;
+    println!("Status: {:?}", res.status);
+    for line in res.lines {
+        let ruby_preview: String = line
+            .segments
+            .iter()
+            .map(|s| match &s.furigana {
+                Some(f) if s.is_kanji => format!("{}[{}]", s.surface, f),
+                _ => s.surface.clone(),
+            })
+            .collect();
+        println!("Ruby:   {ruby_preview}");
+        println!("Romaji: {}", line.full_romaji);
     }
     Ok(())
 }

@@ -190,15 +190,26 @@ pub fn import_local_asset(
 }
 
 #[tauri::command]
-pub fn load_asset(state: State<'_, AppState>, asset_id: String) -> CoreResult<()> {
-    state.engine.load_asset(&asset_id)?;
+pub async fn load_asset(state: State<'_, AppState>, asset_id: String) -> CoreResult<()> {
+    let engine = state.engine.clone();
+    let id = asset_id.clone();
+    tokio::task::spawn_blocking(move || engine.load_asset(&id))
+        .await
+        .map_err(|err| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                format!("Dictionary loader task panicked: {err}"),
+            )
+        })??;
+
     let active_doc = state
         .hydration
         .read()
         .ok()
         .and_then(|cache| cache.lyrics.clone());
     if let Some(doc) = active_doc {
-        let _ = state.engine.annotate_lyrics(&doc);
+        let engine = state.engine.clone();
+        let _ = tokio::task::spawn_blocking(move || engine.annotate_lyrics(&doc)).await;
     }
     Ok(())
 }
