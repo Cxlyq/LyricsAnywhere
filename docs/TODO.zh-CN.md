@@ -2,7 +2,7 @@
 
 > 语言：[English](TODO.md) | **简体中文**
 > **最后更新**：2026-12-28
-> **当前阶段**：`M4：大型资源包管理（assets）与日语注音引擎（ja_annotator）`（待开始，M0–M3 已完成）
+> **当前阶段**：`M5：第三方翻译与 LLM 单句精讲（translator & llm）`（待开始，M0–M4 已完成）
 > **当前分支**：`main`
 > **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
 
@@ -56,12 +56,12 @@
 - [x] 联动 `UserDataStore` 实现单曲 `offset_ms` 持久化与快捷键微调
 - [x] 编写 Mock Clock 确定性同步精度单测（误差 `< 20ms`）
 
-### M4：大型资源包管理（`assets`）与日语注音引擎（`ja_annotator`）
+### M4：大型资源包管理（`assets`）与日语注音引擎（`ja_annotator`）（已完成）
 - [x] 分支 `feat/core-assets-manager`：实现资源清单、`net` 代理断点下载（进度事件 + 取消令牌）、SHA-256 校验、原子落盘、本地导入
 - [x] 实现 `unload → delete` 安全卸载流（释放内存与 Windows 文件锁）
-- [ ] 分支 `feat/core-ja-annotator`：接入 `vibrato` + UniDic 压缩词典，实现热加载/热卸载与无词典无损降级
-- [ ] 实现汉字/送假名精准切分算法（Ruby 对齐）与 Hepburn 平文式罗马音转换
-- [ ] 实现 LLM 当て字注音覆盖合并接口与单元测试
+- [x] 分支 `feat/core-ja-annotator`：接入 `vibrato` + UniDic 压缩词典，实现热加载/热卸载与无词典无损降级
+- [x] 实现汉字/送假名精准切分算法（Ruby 对齐）与 Hepburn 平文式罗马音转换
+- [x] 实现 LLM 当て字注音覆盖合并接口与单元测试
 
 ### M5：第三方翻译与 LLM 单句精讲（`translator` & `llm`）
 - [ ] 分支 `feat/core-llm-provider`：实现 `OpenAiCompatibleProvider`（ChatGPT / DeepSeek / Ollama 等）与 `GeminiNativeProvider`，支持 SSE 流式输出
@@ -104,4 +104,5 @@
 | 2026-12-28 | M2 | 在 `feat/core-lyrics-lrclib` 完成 `lyrics` 模块（曲目清洗与 SHA-256 指纹、标准/多时间戳/逐字增强/双语/纯文本 LRC 解析器、`LrclibProvider` 精确+模糊打分检索、L0→L1→L2 瀑布流与手动导入/选词）并接入 `LyricsEngine`，全部 24 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-media-sync` 启动 M3（切歌防抖、单调时钟插值、二分定位与单曲偏移持久化）。 |
 | 2026-12-28 | M3 | 在 `feat/core-media-sync` 完成 `media_sync` 模块（`Clock`/`SystemClock`/`MockClock`、切歌防抖、旧时间戳保护、倍速/暂停/Seek 插值、二分定位与间奏检测、`UserDataStore` 单曲偏移持久化）并接入 `LyricsEngine`，全部 29 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-assets-manager` 启动 M4（大型资源包生命周期管理 + 日语注音引擎）。 |
 | 2026-12-28 | M4 | 在 `feat/core-assets-manager` 完成 `assets::AssetManager`（资源清单、经由 `net` 代理的 HTTP 206 断点续传、进度/状态事件、SHA-256 校验、原子落盘、离线导入与 `unload → delete` 安全卸载）并接入 `LyricsEngine`，全部 31 项测试通过。 | 下一步：从 `main` 切出 `feat/core-ja-annotator` 实现 Vibrato 日语注音、Ruby 对齐、罗马音与 LLM 当て字融合。 |
+| 2026-12-28 | M4 | 在 `feat/core-ja-annotator` 完成 `ja_annotator`（纯 Rust `vibrato` + `ruzstd`、热加载/卸载与 `on_memory_pressure`、汉字/送假名精准 Ruby 对齐、Hepburn/Kunrei 罗马音及助词 `は/へ/を`、三层优先级守恒融合、分层缓存与 `enable_llm_refinement` 唯一总开关），全部 36 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5（大模型协议适配、流式单句精讲与批量翻译）。 |
 | 2026-12-28 | M2 | 修复 `lrc_parser` 逐字增强 LRC 解析中未闭合/字面量 `<`（如 `<3`、`<music>`）贪婪吞噬后续 `<mm:ss.xx>` 时间戳及拆分同时间戳片段的缺陷（`fix/core-lrc-inline-angle-bracket`），补充对应回归单测，全部 25 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-media-sync` 启动 M3。 |

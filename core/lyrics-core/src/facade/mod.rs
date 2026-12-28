@@ -1,16 +1,21 @@
 //! Top-level orchestration facade exposed to Desktop (Tauri v2) and Android (UniFFI).
 
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
-    AssetDescriptor, CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode,
-    LyricDocument, LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput,
-    NetConfig, StorageStats, SyncSnapshot, TrackIdentity,
+    AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetState, CacheScope,
+    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, LineRubyOverride, LyricDocument,
+    LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig,
+    RomajiStyle, StorageStats, SyncSnapshot, TrackIdentity,
 };
-use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
 use crate::assets::AssetManager;
+use crate::ja_annotator::{
+    JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION, OFFLINE_ANNOTATOR_VERSION,
+};
 use crate::lyrics::{LyricProvider, LyricsService};
 use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
@@ -31,6 +36,7 @@ pub struct LyricsEngine {
     net: NetClient,
     storage: Arc<StorageManager>,
     assets: AssetManager,
+    ja_annotator: JapaneseAnnotator,
     lyrics: LyricsService,
     media_sync: MediaSyncEngine,
     listener: Arc<dyn CoreEventListener>,
@@ -57,6 +63,7 @@ impl LyricsEngine {
         let storage = Arc::new(StorageManager::open(config.storage.clone())?);
         let net = NetClient::new(config.network.clone())?;
         let assets = AssetManager::new(config.storage.clone(), net.clone(), listener.clone());
+        let ja_annotator = JapaneseAnnotator::new();
         let lyrics = LyricsService::new(storage.clone(), net.clone());
         let media_sync = MediaSyncEngine::with_clock(clock, debounce_ms);
         Ok(Self {
@@ -64,6 +71,7 @@ impl LyricsEngine {
             net,
             storage,
             assets,
+            ja_annotator,
             lyrics,
             media_sync,
             listener,
@@ -124,7 +132,167 @@ impl LyricsEngine {
 
     /// Uninstalls an asset from disk (releasing any loaded in-memory dictionary first).
     pub fn uninstall_asset(&self, asset_id: &str) -> CoreResult<()> {
-        self.assets.uninstall_asset(asset_id, |_id| {})
+        self.assets.uninstall_asset(asset_id, |id| {
+            if self.ja_annotator.loaded_asset_id().as_deref() == Some(id) {
+                let _ = self.ja_annotator.unload();
+            }
+        })
+    }
+
+    /// Loads an installed Japanese dictionary asset from `assets_dir` into memory.
+    pub fn load_asset(&self, asset_id: &str) -> CoreResult<()> {
+        let Some(path) = self.assets.installed_asset_path(asset_id)? else {
+            return Err(CoreError::new(
+                ErrorCode::DictionaryNotReady,
+                format!("Asset '{asset_id}' is not installed on disk"),
+            ));
+        };
+
+        let previous_id = self.ja_annotator.loaded_asset_id();
+        self.assets
+            .set_memory_state(asset_id, AssetState::Loading)?;
+
+        match self.ja_annotator.load_from_file(asset_id, &path) {
+            Ok(()) => {
+                if let Some(prev) = previous_id.filter(|p| p != asset_id) {
+                    let prev_bytes = self
+                        .assets
+                        .installed_asset_path(&prev)
+                        .ok()
+                        .flatten()
+                        .and_then(|p| fs::metadata(p).ok())
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    let _ = self.assets.set_memory_state(
+                        &prev,
+                        AssetState::Installed {
+                            installed_bytes: prev_bytes,
+                        },
+                    );
+                }
+                let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                self.assets
+                    .set_memory_state(asset_id, AssetState::Loaded { installed_bytes })
+            }
+            Err(err) => {
+                let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                let _ = self
+                    .assets
+                    .set_memory_state(asset_id, AssetState::Installed { installed_bytes });
+                Err(err)
+            }
+        }
+    }
+
+    /// Unloads an in-memory dictionary asset to immediately reclaim RAM while keeping disk files.
+    pub fn unload_asset(&self, asset_id: &str) -> CoreResult<()> {
+        if self.ja_annotator.loaded_asset_id().as_deref() == Some(asset_id) {
+            let _ = self.ja_annotator.unload()?;
+            if let Some(path) = self.assets.installed_asset_path(asset_id)? {
+                let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                self.assets
+                    .set_memory_state(asset_id, AssetState::Installed { installed_bytes })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Releases resident heavy assets (such as the Japanese dictionary) under OS memory pressure
+    /// (e.g. Android `ComponentCallbacks2.onTrimMemory`).
+    pub fn on_memory_pressure(&self) -> CoreResult<()> {
+        if let Some(unloaded_id) = self.ja_annotator.unload()? {
+            if let Ok(Some(path)) = self.assets.installed_asset_path(&unloaded_id) {
+                let installed_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                let _ = self
+                    .assets
+                    .set_memory_state(&unloaded_id, AssetState::Installed { installed_bytes });
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns a reference to the Japanese Furigana & Romaji [`JapaneseAnnotator`].
+    pub fn ja_annotator(&self) -> &JapaneseAnnotator {
+        &self.ja_annotator
+    }
+
+    /// Updates Japanese annotator preferences (including the single `enable_llm_refinement` switch).
+    pub fn update_annotator_config(&self, annotator_config: AnnotatorConfig) -> CoreResult<()> {
+        let mut guard = self
+            .config
+            .write()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
+        guard.annotator = annotator_config;
+        Ok(())
+    }
+
+    /// Produces Japanese Furigana & Romaji annotations for `doc` using layered cache composition:
+    ///
+    /// - When `config.annotator.enable_llm_refinement` is `true` and a cached LLM-refined result
+    ///   exists, returns it immediately without overwriting the offline baseline.
+    /// - Otherwise returns (and caches) the offline Vibrato result, or degrades gracefully to
+    ///   `AnnotationStatus::DictionaryNotReady` when no dictionary is loaded.
+    pub fn annotate_lyrics(&self, doc: &LyricDocument) -> CoreResult<AnnotationResult> {
+        let annotator_cfg = self.config()?.annotator;
+        let style = annotator_cfg.romaji_style;
+
+        if annotator_cfg.enable_llm_refinement {
+            let refined_key = cache_key_for_style(LLM_REFINED_ANNOTATOR_VERSION, style);
+            if let Some(refined) = self.storage.cache().get_annotation(&doc.id, &refined_key)? {
+                self.emit(CoreEvent::AnnotationReady(refined.clone()));
+                return Ok(refined);
+            }
+        }
+
+        let offline_key = cache_key_for_style(OFFLINE_ANNOTATOR_VERSION, style);
+        if let Some(cached) = self.storage.cache().get_annotation(&doc.id, &offline_key)? {
+            self.emit(CoreEvent::AnnotationReady(cached.clone()));
+            return Ok(cached);
+        }
+
+        let result = self.ja_annotator.annotate_document(doc, style)?;
+        if result.status == AnnotationStatus::Ready {
+            let _ = self.storage.cache().put_annotation(&offline_key, &result);
+        }
+        self.emit(CoreEvent::AnnotationReady(result.clone()));
+        Ok(result)
+    }
+
+    /// Merges LLM-supplied Ateji overrides onto the offline baseline for `doc` when
+    /// `config.annotator.enable_llm_refinement` is enabled, persists them separately in
+    /// `cache.db`, and emits an updated [`CoreEvent::AnnotationReady`].
+    pub fn apply_llm_ruby_overrides(
+        &self,
+        doc: &LyricDocument,
+        overrides: &[LineRubyOverride],
+    ) -> CoreResult<AnnotationResult> {
+        let annotator_cfg = self.config()?.annotator;
+        let style = annotator_cfg.romaji_style;
+        let offline_key = cache_key_for_style(OFFLINE_ANNOTATOR_VERSION, style);
+
+        let base = match self.storage.cache().get_annotation(&doc.id, &offline_key)? {
+            Some(cached) => cached,
+            None => {
+                let fresh = self.ja_annotator.annotate_document(doc, style)?;
+                if fresh.status == AnnotationStatus::Ready {
+                    let _ = self.storage.cache().put_annotation(&offline_key, &fresh);
+                }
+                fresh
+            }
+        };
+
+        if !annotator_cfg.enable_llm_refinement || overrides.is_empty() {
+            self.emit(CoreEvent::AnnotationReady(base.clone()));
+            return Ok(base);
+        }
+
+        let merged = JapaneseAnnotator::apply_llm_overrides(&base, &doc.lines, overrides, style);
+        if merged.status == AnnotationStatus::Ready {
+            let refined_key = cache_key_for_style(LLM_REFINED_ANNOTATOR_VERSION, style);
+            let _ = self.storage.cache().put_annotation(&refined_key, &merged);
+        }
+        self.emit(CoreEvent::AnnotationReady(merged.clone()));
+        Ok(merged)
     }
 
     /// Returns a reference to the multi-level [`LyricsService`].
@@ -302,6 +470,14 @@ impl LyricsEngine {
 /// Default track-change debounce duration re-exported for platform shells.
 pub const ENGINE_DEFAULT_DEBOUNCE_MS: u64 = DEFAULT_TRACK_DEBOUNCE_MS;
 
+fn cache_key_for_style(prefix: &str, style: RomajiStyle) -> String {
+    let suffix = match style {
+        RomajiStyle::Hepburn => "hepburn",
+        RomajiStyle::Kunrei => "kunrei",
+    };
+    format!("{prefix}:{suffix}")
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -447,5 +623,85 @@ mod tests {
             assert_eq!(snap.applied_offset_ms, -300);
             assert_eq!(snap.current_position_ms, 9_700);
         }
+    }
+
+    #[test]
+    fn engine_toggles_llm_refinement_switch_with_layered_cache_and_memory_pressure() {
+        use std::io::Cursor;
+
+        use lyrics_types::{AnnotationSource, RubySegment};
+        use vibrato::SystemDictionaryBuilder;
+
+        let dir = tempdir().expect("create tempdir");
+        let listener = Arc::new(RecordingListener::new());
+        let engine = LyricsEngine::new(sample_config(dir.path()), listener).expect("init engine");
+
+        // Build a minimal real Vibrato dictionary and load it into the engine.
+        let dict = SystemDictionaryBuilder::from_readers(
+            Cursor::new("運命,1,1,100,名詞,一般,*,*,*,*,運命,ウンメイ,ウンメイ\n"),
+            Cursor::new("2 2\n0 1 0\n1 0 0\n"),
+            Cursor::new("DEFAULT 0 1 0\nKANJI 0 0 2\n0x4E00..0x9FFF KANJI\n"),
+            Cursor::new("DEFAULT,0,0,5000,名詞,一般,*,*,*,*,*,*,*\nKANJI,0,0,5000,名詞,一般,*,*,*,*,*,*,*\n"),
+        )
+        .expect("build tiny dict");
+        engine
+            .ja_annotator()
+            .load_dictionary("test-dict", dict)
+            .expect("load dict");
+
+        let track = TrackIdentity {
+            title: "Unmei".to_string(),
+            artist: "Test".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "spotify".to_string(),
+        };
+        let doc = engine
+            .import_manual_lyrics(&track, "[00:01.00]運命")
+            .expect("import lyrics");
+
+        // 1. Offline baseline renders immediately (`うんめい`).
+        let mut ja_doc = doc.clone();
+        ja_doc.language_hint = Some("ja".to_string());
+        let offline = engine.annotate_lyrics(&ja_doc).expect("offline annotate");
+        assert_eq!(offline.lines[0].source, AnnotationSource::Offline);
+        assert_eq!(offline.lines[0].full_romaji, "unmei");
+
+        // 2. Apply LLM Ateji override (`運命` -> `さだめ`).
+        let overrides = vec![LineRubyOverride {
+            line_index: 0,
+            segments: vec![RubySegment {
+                surface: "運命".to_string(),
+                furigana: Some("さだめ".to_string()),
+                romaji: String::new(),
+                is_kanji: true,
+            }],
+        }];
+        let refined = engine
+            .apply_llm_ruby_overrides(&ja_doc, &overrides)
+            .expect("apply override");
+        assert_eq!(refined.lines[0].source, AnnotationSource::LlmRefined);
+        assert_eq!(refined.lines[0].full_romaji, "sadame");
+
+        // 3. Unload dictionary under memory pressure (simulating Android onTrimMemory).
+        engine.on_memory_pressure().expect("memory pressure unload");
+        assert!(!engine.ja_annotator().is_loaded());
+
+        // 4. Turning OFF `enable_llm_refinement` instantly serves cached Offline baseline (even unloaded!).
+        let mut cfg = engine.config().expect("cfg").annotator;
+        cfg.enable_llm_refinement = false;
+        engine
+            .update_annotator_config(cfg.clone())
+            .expect("disable llm");
+        let switched_off = engine.annotate_lyrics(&ja_doc).expect("cached offline");
+        assert_eq!(switched_off.lines[0].source, AnnotationSource::Offline);
+        assert_eq!(switched_off.lines[0].full_romaji, "unmei");
+
+        // 5. Turning ON `enable_llm_refinement` instantly restores cached LlmRefined overlay!
+        cfg.enable_llm_refinement = true;
+        engine.update_annotator_config(cfg).expect("enable llm");
+        let switched_on = engine.annotate_lyrics(&ja_doc).expect("cached refined");
+        assert_eq!(switched_on.lines[0].source, AnnotationSource::LlmRefined);
+        assert_eq!(switched_on.lines[0].full_romaji, "sadame");
     }
 }
