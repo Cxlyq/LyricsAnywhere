@@ -1,4 +1,9 @@
-//! Windows 11 platform adapter (storage paths, click-through overlay, and future GSMTC/Vault hooks).
+//! Windows 11 platform adapters: WinRT GSMTC media monitor, click-through overlay,
+//! Windows Credential Manager secret store, and Windows standard storage paths.
+
+pub mod gsmtc;
+pub mod overlay;
+pub mod secrets;
 
 use std::env;
 use std::path::PathBuf;
@@ -42,12 +47,7 @@ pub fn capabilities() -> DesktopCapabilities {
     }
 }
 
-/// Applies Win32 pointer click-through via Tauri's `set_ignore_cursor_events`.
+/// Applies Win32 click-through and topmost state to the overlay window.
 pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreResult<()> {
-    window.set_ignore_cursor_events(locked).map_err(|err| {
-        CoreError::new(
-            ErrorCode::InternalError,
-            format!("Failed to update Windows overlay click-through state: {err}"),
-        )
-    })
+    overlay::set_overlay_click_through(window, locked)
 }

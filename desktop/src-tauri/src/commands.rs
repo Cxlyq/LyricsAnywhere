@@ -9,13 +9,14 @@ use lyrics_types::{
     LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats, TrackIdentity,
     TranslatorConfig,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
 
-use crate::platform;
+use crate::config_store;
 use crate::state::{
     AppState, CoreSettingsView, DesktopBootstrapState, DesktopEvent, DesktopUiSettings,
 };
+use crate::tray;
 
 #[tauri::command]
 pub fn get_bootstrap_state(state: State<'_, AppState>) -> CoreResult<DesktopBootstrapState> {
@@ -59,6 +60,9 @@ pub async fn refetch_lyrics(
         .await?;
 
     let _ = state.engine.annotate_lyrics(&doc);
+    if state.engine.config()?.active_translator.is_some() {
+        let _ = state.engine.translate_lyrics(&doc, &track, &cancel).await;
+    }
     Ok(doc)
 }
 
@@ -84,6 +88,9 @@ pub async fn select_lyrics_candidate(
         .select_lyrics_candidate(&track, &provider_id, &candidate_id, &cancel)
         .await?;
     let _ = state.engine.annotate_lyrics(&doc);
+    if state.engine.config()?.active_translator.is_some() {
+        let _ = state.engine.translate_lyrics(&doc, &track, &cancel).await;
+    }
     Ok(doc)
 }
 
@@ -184,7 +191,16 @@ pub fn import_local_asset(
 
 #[tauri::command]
 pub fn load_asset(state: State<'_, AppState>, asset_id: String) -> CoreResult<()> {
-    state.engine.load_asset(&asset_id)
+    state.engine.load_asset(&asset_id)?;
+    let active_doc = state
+        .hydration
+        .read()
+        .ok()
+        .and_then(|cache| cache.lyrics.clone());
+    if let Some(doc) = active_doc {
+        let _ = state.engine.annotate_lyrics(&doc);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -214,7 +230,11 @@ pub fn get_core_settings_view(state: State<'_, AppState>) -> CoreResult<CoreSett
 
 #[tauri::command]
 pub fn update_network_config(state: State<'_, AppState>, net_config: NetConfig) -> CoreResult<()> {
-    state.engine.update_network_config(net_config)
+    let existing = state.engine.config()?;
+    let merged = config_store::merge_existing_proxy_secret(&existing.network, net_config);
+    state.engine.update_network_config(merged)?;
+    let updated = state.engine.config()?;
+    config_store::persist_core_config(state.data_dir(), &updated)
 }
 
 #[tauri::command]
@@ -229,6 +249,9 @@ pub fn update_annotator_config(
     annotator_config: AnnotatorConfig,
 ) -> CoreResult<()> {
     state.engine.update_annotator_config(annotator_config)?;
+    let updated = state.engine.config()?;
+    config_store::persist_core_config(state.data_dir(), &updated)?;
+
     let active_doc = state
         .hydration
         .read()
@@ -246,9 +269,13 @@ pub fn save_llm_profiles(
     profiles: Vec<LlmProfile>,
     default_profile_id: Option<String>,
 ) -> CoreResult<()> {
+    let existing = state.engine.config()?;
+    let merged = config_store::merge_existing_llm_secrets(&existing.llm_profiles, profiles);
     state
         .engine
-        .update_llm_profiles(profiles, default_profile_id)
+        .update_llm_profiles(merged, default_profile_id)?;
+    let updated = state.engine.config()?;
+    config_store::persist_core_config(state.data_dir(), &updated)
 }
 
 #[tauri::command]
@@ -257,9 +284,14 @@ pub fn save_active_translator(
     translator: Option<TranslatorConfig>,
     target_lang: Option<String>,
 ) -> CoreResult<()> {
-    state
-        .engine
-        .update_active_translator(translator, target_lang)
+    let existing = state.engine.config()?;
+    let merged = config_store::merge_existing_translator_secret(
+        existing.active_translator.as_ref(),
+        translator,
+    );
+    state.engine.update_active_translator(merged, target_lang)?;
+    let updated = state.engine.config()?;
+    config_store::persist_core_config(state.data_dir(), &updated)
 }
 
 #[tauri::command]
@@ -268,76 +300,34 @@ pub fn update_ui_settings(
     state: State<'_, AppState>,
     settings: DesktopUiSettings,
 ) -> CoreResult<()> {
+    let prev_hotkey = state
+        .ui_settings
+        .read()
+        .map(|g| g.unlock_hotkey.clone())
+        .unwrap_or_default();
+    let next_hotkey = settings.unlock_hotkey.clone();
+
     state.save_ui_settings(settings.clone())?;
+    if next_hotkey != prev_hotkey {
+        let _ = tray::register_unlock_hotkey(&app, &next_hotkey);
+    }
     let _ = app.emit("desktop-event", DesktopEvent::UiSettingsChanged(settings));
     Ok(())
 }
 
 #[tauri::command]
-pub fn set_overlay_locked(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    locked: bool,
-) -> CoreResult<()> {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        platform::set_overlay_click_through(&overlay, locked)?;
-    }
-    let next_state = {
-        let mut guard = state
-            .overlay_state
-            .write()
-            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Overlay state lock poisoned"))?;
-        guard.locked = locked;
-        guard.clone()
-    };
-    let _ = app.emit(
-        "desktop-event",
-        DesktopEvent::OverlayStateChanged(next_state),
-    );
-    Ok(())
+pub fn set_overlay_locked(app: AppHandle, locked: bool) -> CoreResult<()> {
+    tray::apply_overlay_locked(&app, locked)
 }
 
 #[tauri::command]
-pub fn set_overlay_visible(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    visible: bool,
-) -> CoreResult<()> {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let res = if visible {
-            overlay.show()
-        } else {
-            overlay.hide()
-        };
-        res.map_err(|err| {
-            CoreError::new(
-                ErrorCode::InternalError,
-                format!("Failed to toggle overlay visibility: {err}"),
-            )
-        })?;
-    }
-    let next_state = {
-        let mut guard = state
-            .overlay_state
-            .write()
-            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Overlay state lock poisoned"))?;
-        guard.visible = visible;
-        guard.clone()
-    };
-    let _ = app.emit(
-        "desktop-event",
-        DesktopEvent::OverlayStateChanged(next_state),
-    );
-    Ok(())
+pub fn set_overlay_visible(app: AppHandle, visible: bool) -> CoreResult<()> {
+    tray::apply_overlay_visible(&app, visible)
 }
 
 #[tauri::command]
 pub fn open_main_window(app: AppHandle, tab: Option<String>) -> CoreResult<()> {
     let _ = tab;
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.show();
-        let _ = main_win.unminimize();
-        let _ = main_win.set_focus();
-    }
+    tray::show_main_window(&app);
     Ok(())
 }

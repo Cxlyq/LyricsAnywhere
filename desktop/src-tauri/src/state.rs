@@ -265,6 +265,8 @@ pub struct AppState {
     pub overlay_state: RwLock<OverlayWindowState>,
     /// Active single-line LLM explanation cancellation tokens keyed by `request_id`.
     pub explain_cancels: Mutex<HashMap<String, CancellationToken>>,
+    /// Protected user data directory (`data_dir`).
+    data_dir: PathBuf,
     /// Path to `data_dir/ui-settings.json`.
     ui_settings_path: PathBuf,
 }
@@ -284,8 +286,14 @@ impl AppState {
             ui_settings: RwLock::new(ui_settings),
             overlay_state: RwLock::new(OverlayWindowState::default()),
             explain_cancels: Mutex::new(HashMap::new()),
+            data_dir: data_dir.to_path_buf(),
             ui_settings_path,
         }
+    }
+
+    /// Returns the protected `data_dir` path for persisting non-secret configuration.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     /// Builds a complete [`DesktopBootstrapState`] snapshot for window initialization.

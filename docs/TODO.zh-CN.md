@@ -81,7 +81,7 @@
 ## 第二阶段：桌面端 Tauri v2 + Svelte 5（进行中 — Windows 11 优先）
 - [x] 冻结全端通用前后端桥接契约与播放/暂停/切歌时序模型（`docs/client-bridge-contract.zh-CN.md`）及 Windows 11 桌面端 Tauri v2 + Svelte 5 实现规范（`docs/platforms/windows.zh-CN.md`）
 - [x] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发），并整理 Ubuntu 26.04 LTS（`x86_64`）环境文档（`docs/platforms/linux.zh-CN.md`）
-- [ ] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器
+- [x] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器（`feat/desktop-win11-gsmtc-overlay`）
 - [ ] Linux：MPRIS2 媒体监听 + X11 / Wayland (`wlr-layer-shell`) 悬浮窗 + GNOME Wayland 兼容/顶栏模式
 - [ ] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
 - [ ] 单句歌词 AI 精讲侧边卡片 UI
@@ -115,3 +115,4 @@
 | 2026-12-29 | 第二阶段（仓库） | 新增 `.gitattributes` 统一跨平台源码为 LF 换行（`chore/repo-gitattributes-lf`），并在 Windows 11 本机验证 `cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets -- -D warnings` 全绿通过。 | 下一步：初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程。 |
 | 2026-12-29 | 第二阶段（桌面底座） | 在 `feat/desktop-tauri-svelte-init` 完成跨 Windows/Linux 通用的 `desktop/` 底座：Svelte 5 Runes + Vite 6 + Tailwind v4 前端（`types/core.ts`、`tauriBridge.ts`、可交互 `mockBridge.ts`、带双键防脏数据守卫的 Runes 状态库、`overlay.html` + `main.html` 双窗）、Tauri v2 公共 Rust 外壳（`AppState`、`sync_loop`、24 项公共命令及 `platform/` Win/Linux 隔离层），并补齐 Ubuntu 26.04 LTS（`x86_64`）环境搭建文档（`docs/platforms/linux(.zh-CN).md`）。实测 `svelte-check` 0 错 0 警告、`vite build`、`cargo fmt`、`cargo clippy -D warnings` 及 Windows MSVC 二进制编译全绿。 | 下一步：可并行推进前端样式细化（`pnpm --dir desktop dev`）与 Windows 11 原生适配分支（`feat/desktop-win11-gsmtc-overlay`：GSMTC + 托盘/快捷键 + 凭据库）。 |
 | 2026-12-29 | 第二阶段（CI） | 新增 `.github/workflows/desktop-ci.yml`（`ci/desktop-ci-workflow`），对所有 `desktop/` 改动强制执行零警告 `svelte-check --threshold warning`、`vite build`，并在 `ubuntu-latest` + `windows-latest` 双平台矩阵运行 Tauri Rust `fmt` / `clippy -D warnings` / `test`。 | 下一步：开展 Windows 11 原生适配（`feat/desktop-win11-gsmtc-overlay`）或并行前端 UI 迭代。 |
+| 2026-12-29 | 第二阶段（Win11） | 在 `feat/desktop-win11-gsmtc-overlay` 完成 Windows 11 端到端原生适配：WinRT GSMTC 实时媒体监听（含切歌脏进度过滤与进程名归一化 `platform/windows/gsmtc.rs`）、Windows 凭据管理器安全持久化（`platform/windows/secrets.rs` + `config_store.rs`）、系统托盘菜单与全局穿透解锁快捷键 `Ctrl+Alt+L`（`tray.rs`），并在 `MainApp.svelte` 补齐手动搜词、LLM Profile 与翻译器配置表单。实测 `svelte-check` 0 错 0 警告、`vite build`、`cargo fmt`、`cargo clippy -D warnings`、5 项单测及完整 Windows 可执行文件构建全绿。 | 下一步：在 Windows 11 运行 `pnpm --dir desktop tauri dev` 实测播放联调，并优化悬浮窗与主窗视觉体验，或开启 Linux MPRIS2 适配。 |

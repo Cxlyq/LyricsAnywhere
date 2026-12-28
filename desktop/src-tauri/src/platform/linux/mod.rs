@@ -2,11 +2,13 @@
 
 use std::env;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use lyrics_core::LyricsEngine;
 use lyrics_types::{CoreError, CoreResult, ErrorCode, StoragePaths};
 use tauri::WebviewWindow;
 
-use super::DesktopCapabilities;
+use super::{DesktopCapabilities, IgnoredAppsProvider};
 
 /// Resolves Linux XDG Base Directory paths per `docs/PRD-and-standards.md` §2.3.
 pub fn resolve_storage_paths() -> CoreResult<StoragePaths> {
@@ -60,4 +62,22 @@ pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreRe
             format!("Failed to update Linux overlay click-through state: {err}"),
         )
     })
+}
+
+/// Stub hook for upcoming Linux D-Bus MPRIS2 monitor (`platform/linux`).
+pub fn start_media_monitor(_engine: Arc<LyricsEngine>, _ignored_apps: IgnoredAppsProvider) {}
+
+/// Stub secret getter until Linux Secret Service (`libsecret`) adapter is implemented.
+pub fn secret_get(_account: &str) -> CoreResult<Option<String>> {
+    Ok(None)
+}
+
+/// Stub secret setter until Linux Secret Service (`libsecret`) adapter is implemented.
+pub fn secret_set(_account: &str, _value: &str) -> CoreResult<()> {
+    Ok(())
+}
+
+/// Stub secret remover until Linux Secret Service (`libsecret`) adapter is implemented.
+pub fn secret_delete(_account: &str) -> CoreResult<()> {
+    Ok(())
 }
