@@ -2,12 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use lyrics_types::{
-    AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetState, CacheScope,
-    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest, IndexedText,
-    LineExplanation, LineRubyOverride, LlmProfile, LyricDocument, LyricsQuery,
+    AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetKind, AssetState,
+    CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest,
+    IndexedText, LineExplanation, LineRubyOverride, LlmProfile, LyricDocument, LyricsQuery,
     LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle,
     StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest, TranslationResult,
     TranslatorConfig,
@@ -45,6 +45,7 @@ pub struct LyricsEngine {
     translator: TranslationService,
     lyrics: LyricsService,
     media_sync: MediaSyncEngine,
+    active_track_cancel: Mutex<CancellationToken>,
     listener: Arc<dyn CoreEventListener>,
 }
 
@@ -84,6 +85,7 @@ impl LyricsEngine {
             translator,
             lyrics,
             media_sync,
+            active_track_cancel: Mutex::new(CancellationToken::new()),
             listener,
         })
     }
@@ -591,10 +593,116 @@ impl LyricsEngine {
         self.listener.on_event(event);
     }
 
+    /// Returns a cloned [`CancellationToken`] scoped to the currently active track.
+    ///
+    /// Automatically cancelled the moment the user skips to another track or calls
+    /// [`Self::cancel_active_track_tasks`].
+    pub fn current_track_cancel_token(&self) -> CancellationToken {
+        self.active_track_cancel
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| CancellationToken::new())
+    }
+
+    /// Cancels all in-flight asynchronous tasks associated with the current track.
+    pub fn cancel_active_track_tasks(&self) {
+        if let Ok(mut guard) = self.active_track_cancel.lock() {
+            guard.cancel();
+            *guard = CancellationToken::new();
+        }
+    }
+
+    /// Executes the full per-track pipeline (`fetch_lyrics` -> optional dictionary auto-load
+    /// -> `annotate_lyrics` -> optional `translate_lyrics` + M4 Ateji merge) guarded by `cancel`.
+    ///
+    /// Cancellation errors caused by rapid track skips are silently suppressed; non-cancellation
+    /// failures are surfaced via [`CoreEvent::ErrorOccurred`].
+    pub async fn run_track_pipeline(&self, track: &TrackIdentity, cancel: &CancellationToken) {
+        let query = LyricsQuery {
+            track: track.clone(),
+            force_refresh: false,
+            preferred_provider: None,
+        };
+
+        let doc = match self.fetch_lyrics(&query, cancel).await {
+            Ok(doc) => doc,
+            Err(err) if err.code == ErrorCode::Cancelled => return,
+            Err(err) => {
+                self.emit(CoreEvent::ErrorOccurred(err));
+                return;
+            }
+        };
+
+        if cancel.is_cancelled() {
+            return;
+        }
+
+        // Auto-load an installed Japanese dictionary on demand when configured.
+        if let Ok(cfg) = self.config() {
+            if cfg.annotator.auto_load_on_japanese_track
+                && doc.language_hint.as_deref() == Some("ja")
+                && !self.ja_annotator.is_loaded()
+            {
+                let _ = self.try_autoload_installed_japanese_dict();
+            }
+        }
+
+        if let Err(err) = self.annotate_lyrics(&doc) {
+            if err.code != ErrorCode::Cancelled {
+                self.emit(CoreEvent::ErrorOccurred(err));
+            }
+        }
+
+        if cancel.is_cancelled() {
+            return;
+        }
+
+        let has_translator = self
+            .config()
+            .ok()
+            .and_then(|c| c.active_translator)
+            .is_some();
+
+        if has_translator {
+            if let Err(err) = self.translate_lyrics(&doc, track, cancel).await {
+                if err.code != ErrorCode::Cancelled {
+                    self.emit(CoreEvent::ErrorOccurred(err));
+                }
+            }
+        }
+    }
+
+    fn try_autoload_installed_japanese_dict(&self) -> CoreResult<bool> {
+        let assets = self.assets.list_assets()?;
+        for asset in assets {
+            if asset.kind == AssetKind::JapaneseDictionary
+                && matches!(asset.state, AssetState::Installed { .. })
+            {
+                self.load_asset(&asset.id)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn rotate_track_cancel_token(&self) -> CancellationToken {
+        if let Ok(mut guard) = self.active_track_cancel.lock() {
+            guard.cancel();
+            let next = CancellationToken::new();
+            *guard = next.clone();
+            next
+        } else {
+            CancellationToken::new()
+        }
+    }
+
     fn handle_sync_outcome(&self, outcome: SyncStepOutcome) -> CoreResult<Option<SyncSnapshot>> {
         let mut snapshot = outcome.snapshot;
 
         if let Some(transition) = outcome.track_changed {
+            // Immediately cancel any stale lyrics/translation tasks from the previous track!
+            let _ = self.rotate_track_cancel_token();
+
             // Restore persisted per-track timing offset from userdata.db.
             let persisted_offset = self
                 .storage
@@ -857,5 +965,58 @@ mod tests {
         let switched_on = engine.annotate_lyrics(&ja_doc).expect("cached refined");
         assert_eq!(switched_on.lines[0].source, AnnotationSource::LlmRefined);
         assert_eq!(switched_on.lines[0].full_romaji, "sadame");
+    }
+
+    #[test]
+    fn rapid_track_skip_cancels_previous_track_token() {
+        use crate::media_sync::MockClock;
+        use lyrics_types::PlaybackStatus;
+
+        let dir = tempdir().expect("create tempdir");
+        let clock = Arc::new(MockClock::new(10_000));
+        let listener = Arc::new(RecordingListener::new());
+        let engine = LyricsEngine::with_clock(sample_config(dir.path()), listener, clock, 0)
+            .expect("init engine");
+
+        let track_a = TrackIdentity {
+            title: "Song A".to_string(),
+            artist: "Artist A".to_string(),
+            album: None,
+            duration_ms: Some(180_000),
+            source_app: "spotify".to_string(),
+        };
+        let track_b = TrackIdentity {
+            title: "Song B".to_string(),
+            artist: "Artist B".to_string(),
+            album: None,
+            duration_ms: Some(200_000),
+            source_app: "spotify".to_string(),
+        };
+
+        engine
+            .update_media_state(MediaPlaybackInput {
+                track: Some(track_a),
+                status: PlaybackStatus::Playing,
+                position_ms: 0,
+                playback_rate: 1.0,
+                captured_at_ms: 10_000,
+            })
+            .expect("track A");
+        let token_a = engine.current_track_cancel_token();
+        assert!(!token_a.is_cancelled());
+
+        // Switching to Track B must immediately cancel Track A's token and issue a fresh token.
+        engine
+            .update_media_state(MediaPlaybackInput {
+                track: Some(track_b),
+                status: PlaybackStatus::Playing,
+                position_ms: 0,
+                playback_rate: 1.0,
+                captured_at_ms: 10_500,
+            })
+            .expect("track B");
+        let token_b = engine.current_track_cancel_token();
+        assert!(token_a.is_cancelled());
+        assert!(!token_b.is_cancelled());
     }
 }
