@@ -21,10 +21,11 @@
 *.local.json
 secrets.*
 
-# Desktop frontend (future Tauri v2)
+# Desktop frontend (Tauri v2 + Svelte 5)
 /desktop/node_modules/
 /desktop/dist/
 /desktop/.vite/
+/desktop/src-tauri/gen/schemas/
 
 # Android (future Kotlin Compose)
 /android/.gradle/

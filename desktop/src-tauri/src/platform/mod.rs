@@ -1,0 +1,87 @@
+//! Platform abstraction layer isolating OS-specific desktop capabilities.
+//!
+//! Windows 11 and Linux share the entire Tauri command/sync/Svelte 5 surface while
+//! confining OS media listeners, overlay click-through controls, secret stores, and
+//! path resolution behind the modules below.
+
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "windows")]
+pub mod windows;
+
+use lyrics_types::{CoreResult, StoragePaths};
+use serde::{Deserialize, Serialize};
+use tauri::WebviewWindow;
+
+/// Runtime platform capabilities exposed to the OS-agnostic Svelte 5 frontend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopCapabilities {
+    /// Active desktop platform identifier (`"windows"` or `"linux"`).
+    pub platform: String,
+    /// Whether the OS overlay supports pointer click-through locking.
+    pub supports_click_through: bool,
+    /// Whether global unlock hotkeys are supported on this desktop session.
+    pub supports_global_hotkeys: bool,
+    /// Whether a system tray icon/menu is supported.
+    pub supports_system_tray: bool,
+}
+
+/// Resolves OS-compliant `StoragePaths` (`cache_dir`, `data_dir`, `assets_dir`) for Core.
+pub fn resolve_storage_paths() -> CoreResult<StoragePaths> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::resolve_storage_paths()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::resolve_storage_paths()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let base = std::env::temp_dir().join("LyricsAnywhere");
+        Ok(StoragePaths {
+            cache_dir: base.join("cache").to_string_lossy().to_string(),
+            data_dir: base.join("data").to_string_lossy().to_string(),
+            assets_dir: base.join("assets").to_string_lossy().to_string(),
+        })
+    }
+}
+
+/// Returns capability flags describing what the host desktop session supports.
+pub fn current_capabilities() -> DesktopCapabilities {
+    #[cfg(target_os = "windows")]
+    {
+        windows::capabilities()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::capabilities()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        DesktopCapabilities {
+            platform: "linux".to_string(),
+            supports_click_through: false,
+            supports_global_hotkeys: false,
+            supports_system_tray: false,
+        }
+    }
+}
+
+/// Applies pointer click-through locking to the floating overlay window.
+pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::set_overlay_click_through(window, locked)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::set_overlay_click_through(window, locked)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (window, locked);
+        Ok(())
+    }
+}

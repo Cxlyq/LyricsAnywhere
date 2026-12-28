@@ -3,7 +3,7 @@
 > Language: **English** | [简体中文](client-bridge-contract.zh-CN.md)
 > **Contract Version**: `CONTRACT_SCHEMA_VERSION = 1`
 > **Scope**: Universal across **Windows 11**, **Linux**, and **Android 16+** (OS-agnostic)
-> **Platform-Specific Implementation Specs**: [Windows 11 (Tauri v2 + Svelte 5)](platforms/windows.md) · *Linux (planned)* · *Android 16+ (planned)*
+> **Platform-Specific Implementation Specs**: [Windows 11 (Tauri v2 + Svelte 5)](platforms/windows.md) · [Linux Ubuntu 26.04 LTS](platforms/linux.md) · *Android 16+ (planned)*
 
 This document defines the **platform-agnostic frontend/backend interaction contract, wire data structures, and runtime sequence models** (normal playback, pause/resume/seek/offset, and rapid track switching) between any LyricsAnywhere UI client, its native Platform Shell, and the shared Rust Core (`core/lyrics-core`).
 

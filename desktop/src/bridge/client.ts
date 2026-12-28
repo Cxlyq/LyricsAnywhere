@@ -1,0 +1,115 @@
+/**
+ * Unified desktop bridge interface abstracting Tauri v2 IPC and the standalone browser mock.
+ */
+
+import type {
+  AnnotationResult,
+  AnnotatorConfig,
+  AssetDescriptor,
+  CacheScope,
+  CoreEvent,
+  ExplainLineRequest,
+  LineExplanation,
+  LlmProfile,
+  LyricDocument,
+  LyricsSearchCandidate,
+  ManualSearchQuery,
+  NetConfig,
+  StorageStats,
+  TrackIdentity,
+  TranslatorConfig,
+} from "../types/core";
+import type {
+  CoreSettingsView,
+  DesktopBootstrapState,
+  DesktopEvent,
+  DesktopUiSettings,
+} from "../types/desktop";
+import { createMockBridge } from "./mockBridge";
+import { createTauriBridge } from "./tauriBridge";
+
+export type UnsubscribeFn = () => void;
+
+export interface MockPlaybackControls {
+  togglePlayPause(): void;
+  nextTrack(): void;
+  simulateRapidSkip(): void;
+  seekToMs(positionMs: number): void;
+}
+
+export interface DesktopBridge {
+  readonly isMock: boolean;
+  readonly mockControls?: MockPlaybackControls;
+
+  onCoreEvent(handler: (event: CoreEvent) => void): Promise<UnsubscribeFn>;
+  onDesktopEvent(handler: (event: DesktopEvent) => void): Promise<UnsubscribeFn>;
+
+  getBootstrapState(): Promise<DesktopBootstrapState>;
+  adjustOffset(deltaMs: number): Promise<number>;
+  setOffset(offsetMs: number): Promise<number>;
+
+  refetchLyrics(forceRefresh: boolean): Promise<LyricDocument>;
+  searchLyricsManual(query: ManualSearchQuery): Promise<LyricsSearchCandidate[]>;
+  selectLyricsCandidate(
+    track: TrackIdentity,
+    providerId: string,
+    candidateId: string,
+  ): Promise<LyricDocument>;
+  importManualLyrics(track: TrackIdentity, rawLrc: string): Promise<LyricDocument>;
+
+  explainLine(request: ExplainLineRequest): Promise<LineExplanation>;
+  cancelExplain(requestId: string): Promise<void>;
+  refineJapaneseAnnotations(lyricDocId: string): Promise<AnnotationResult>;
+
+  listAssets(): Promise<AssetDescriptor[]>;
+  downloadAsset(assetId: string): Promise<void>;
+  cancelAssetDownload(assetId: string): Promise<boolean>;
+  importLocalAsset(assetId: string, srcPath: string): Promise<void>;
+  loadAsset(assetId: string): Promise<void>;
+  unloadAsset(assetId: string): Promise<void>;
+  uninstallAsset(assetId: string): Promise<void>;
+
+  getStorageStats(): Promise<StorageStats>;
+  clearCache(scope: CacheScope): Promise<void>;
+
+  getCoreSettingsView(): Promise<CoreSettingsView>;
+  updateNetworkConfig(netConfig: NetConfig): Promise<void>;
+  testConnectivity(targetUrl: string): Promise<number>;
+  updateAnnotatorConfig(annotatorConfig: AnnotatorConfig): Promise<void>;
+  saveLlmProfiles(
+    profiles: LlmProfile[],
+    defaultProfileId?: string,
+  ): Promise<void>;
+  saveActiveTranslator(
+    translator?: TranslatorConfig,
+    targetLang?: string,
+  ): Promise<void>;
+
+  updateUiSettings(settings: DesktopUiSettings): Promise<void>;
+  setOverlayLocked(locked: boolean): Promise<void>;
+  setOverlayVisible(visible: boolean): Promise<void>;
+  openMainWindow(tab?: string): Promise<void>;
+}
+
+function isRunningInsideTauri(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "__TAURI_INTERNALS__" in window &&
+    Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__)
+  );
+}
+
+let cachedBridge: DesktopBridge | null = null;
+
+/**
+ * Returns the singleton [`DesktopBridge`] instance: real Tauri IPC inside the desktop app,
+ * or an interactive mock bridge when developing UI directly in a standard web browser.
+ */
+export function getDesktopBridge(): DesktopBridge {
+  if (!cachedBridge) {
+    cachedBridge = isRunningInsideTauri()
+      ? createTauriBridge()
+      : createMockBridge();
+  }
+  return cachedBridge;
+}

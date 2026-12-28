@@ -80,7 +80,7 @@
 
 ## 第二阶段：桌面端 Tauri v2 + Svelte 5（进行中 — Windows 11 优先）
 - [x] 冻结全端通用前后端桥接契约与播放/暂停/切歌时序模型（`docs/client-bridge-contract.zh-CN.md`）及 Windows 11 桌面端 Tauri v2 + Svelte 5 实现规范（`docs/platforms/windows.zh-CN.md`）
-- [ ] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发）
+- [x] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发），并整理 Ubuntu 26.04 LTS（`x86_64`）环境文档（`docs/platforms/linux.zh-CN.md`）
 - [ ] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器
 - [ ] Linux：MPRIS2 媒体监听 + X11 / Wayland (`wlr-layer-shell`) 悬浮窗 + GNOME Wayland 兼容/顶栏模式
 - [ ] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
@@ -113,3 +113,4 @@
 | 2026-12-28 | M4 | 修复 `AssetManager::import_local_asset` 在 SHA-256 校验或落盘失败时状态卡死在 `AssetState::Verifying` 且未清理 `.tmp` 临时文件的缺陷（`fix/core-assets-import-fail-state`），补充状态恢复回归单测，全部 37 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5。 |
 | 2026-12-28 | 第二阶段（设计） | 冻结全端通用前后端桥接契约与播放/暂停/切歌时序规范（`docs/client-bridge-contract(.zh-CN).md`）、Windows 11 Tauri v2 + Svelte 5 实现规范与 `desktop/` 目录规划（`docs/platforms/windows(.zh-CN).md`），确定 Svelte 5 Runes 作为桌面端轻量前端框架（`docs/client-bridge-and-windows`）。 | 下一步：补齐本机 Windows 11 开发工具链（Rust/MSVC/pnpm）并初始化 `desktop/` Tauri v2 + Svelte 5 工程。 |
 | 2026-12-29 | 第二阶段（仓库） | 新增 `.gitattributes` 统一跨平台源码为 LF 换行（`chore/repo-gitattributes-lf`），并在 Windows 11 本机验证 `cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets -- -D warnings` 全绿通过。 | 下一步：初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程。 |
+| 2026-12-29 | 第二阶段（桌面底座） | 在 `feat/desktop-tauri-svelte-init` 完成跨 Windows/Linux 通用的 `desktop/` 底座：Svelte 5 Runes + Vite 6 + Tailwind v4 前端（`types/core.ts`、`tauriBridge.ts`、可交互 `mockBridge.ts`、带双键防脏数据守卫的 Runes 状态库、`overlay.html` + `main.html` 双窗）、Tauri v2 公共 Rust 外壳（`AppState`、`sync_loop`、24 项公共命令及 `platform/` Win/Linux 隔离层），并补齐 Ubuntu 26.04 LTS（`x86_64`）环境搭建文档（`docs/platforms/linux(.zh-CN).md`）。实测 `svelte-check` 0 错 0 警告、`vite build`、`cargo fmt`、`cargo clippy -D warnings` 及 Windows MSVC 二进制编译全绿。 | 下一步：可并行推进前端样式细化（`pnpm --dir desktop dev`）与 Windows 11 原生适配分支（`feat/desktop-win11-gsmtc-overlay`：GSMTC + 托盘/快捷键 + 凭据库）。 |
