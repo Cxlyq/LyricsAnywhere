@@ -1,9 +1,9 @@
 //! Windows 11 platform adapters: WinRT GSMTC media monitor, click-through overlay,
 //! Windows Credential Manager secret store, and Windows standard storage paths.
 
+pub mod credential_store;
 pub mod gsmtc;
 pub mod overlay;
-pub mod secrets;
 
 use std::env;
 use std::path::PathBuf;
