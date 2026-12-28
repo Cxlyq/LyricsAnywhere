@@ -97,11 +97,20 @@ Core **never** guesses OS paths. Platform shells inject `StoragePaths` at startu
 5. **Cancellation & Race Safety**:
    - Long-running async operations must accept a `CancellationToken` so rapid track skips or user cancellations immediately abort stale tasks.
 6. **Pre-Commit Verification Gate**:
-   ```bash
-   cargo fmt --all -- --check
-   cargo clippy --workspace --all-targets -- -D warnings
-   cargo test --workspace
-   ```
+   - **Core (`core/`)**:
+     ```bash
+     cargo fmt --all -- --check
+     cargo clippy --workspace --all-targets -- -D warnings
+     cargo test --workspace
+     ```
+   - **Desktop (`desktop/`, enforced by `.github/workflows/desktop-ci.yml`)**:
+     ```bash
+     pnpm --dir desktop check
+     pnpm --dir desktop build
+     cargo fmt --manifest-path desktop/src-tauri/Cargo.toml -- --check
+     cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+     cargo test --manifest-path desktop/src-tauri/Cargo.toml
+     ```
 
 ---
 

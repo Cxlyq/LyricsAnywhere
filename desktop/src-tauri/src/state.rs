@@ -438,3 +438,32 @@ fn mask_secret(raw: &str) -> Option<String> {
     let suffix: String = chars.iter().skip(chars.len() - 4).collect();
     Some(format!("{prefix}****{suffix}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn masks_api_keys_without_leaking_plaintext() {
+        assert_eq!(mask_secret(""), None);
+        assert_eq!(mask_secret("   "), None);
+        assert_eq!(mask_secret("abc123"), Some("****".to_string()));
+        assert_eq!(
+            mask_secret("sk-test-secret-9876"),
+            Some("sk-****9876".to_string())
+        );
+    }
+
+    #[test]
+    fn desktop_event_serializes_camel_case_envelope() {
+        let evt = DesktopEvent::OverlayStateChanged(OverlayWindowState {
+            visible: true,
+            locked: true,
+            always_on_top: true,
+        });
+        let json = serde_json::to_string(&evt).expect("serialize DesktopEvent");
+        assert!(json.contains("\"event\":\"overlayStateChanged\""));
+        assert!(json.contains("\"alwaysOnTop\":true"));
+        assert!(json.contains("\"locked\":true"));
+    }
+}
