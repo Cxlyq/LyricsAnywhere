@@ -2,7 +2,7 @@
 
 > Language: **English** | [简体中文](TODO.zh-CN.md)
 > **Last Updated**: 2026-12-28
-> **Active Milestone**: `M1: Unified Network Proxy (net) & Dual-DB Storage (storage)` *(ready to start; M0 completed)*
+> **Active Milestone**: `M2: Multi-Level Lyrics Search & LRC Parser (lyrics)` *(ready to start; M0 & M1 completed)*
 > **Active Branch**: `main`
 > **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
@@ -38,11 +38,11 @@
 - [x] Standardize default branch to `main`, commit M0, and push to GitHub `origin`
 - [x] Adopt official GNU GPLv3 (`GPL-3.0-only`) `LICENSE` and enable remote branch retention for traceability
 
-### M1: Unified Network Proxy (`net`) & Dual-DB Storage (`storage`)
+### M1: Unified Network Proxy (`net`) & Dual-DB Storage (`storage`) (Completed)
 - [x] Branch `feat/core-net-proxy`: implement `NetClient` (`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` proxy, timeouts, retries, hot reload, connectivity probe)
-- [ ] Branch `feat/core-storage-dual-db`: implement `CacheStore` (`cache.db`) and `UserDataStore` (`userdata.db`) with versioned SQLite schema migrations
-- [ ] Implement `StorageStats` calculation and `clear_cache(CacheScope)`
-- [ ] Resilience test: physically delete `cache.db` (simulating Android "Clear Cache") and verify automatic rebuild with zero impact on `userdata.db`
+- [x] Branch `feat/core-storage-dual-db`: implement `CacheStore` (`cache.db`) and `UserDataStore` (`userdata.db`) with versioned SQLite schema migrations
+- [x] Implement `StorageStats` calculation and `clear_cache(CacheScope)`
+- [x] Resilience test: physically delete `cache.db` (simulating Android "Clear Cache") and verify automatic rebuild with zero impact on `userdata.db`
 
 ### M2: Multi-Level Lyrics Search & LRC Parser (`lyrics`)
 - [ ] Branch `feat/core-lyrics-lrclib`: implement metadata normalizer (strip Remastered / feat / fullwidth normalization) and `TrackFingerprint`
@@ -100,3 +100,4 @@
 | 2026-12-28 | M0 | Finalized architecture, provisioned Conda `lyrics-anywhere` (Rust 1.100.1), created Cargo Workspace, `lyrics-types` v1 contracts, CI workflow, and synchronized English/Chinese docs; all checks (`fmt`/`clippy`/`test`) green and pushed to GitHub `main`. | Branch `feat/core-net-proxy` off `main` to start M1 (`net` proxy layer + `storage` dual SQLite DBs). |
 | 2026-12-28 | M0 | Adopted official GNU GPLv3 (`GPL-3.0-only`) `LICENSE`, updated `Cargo.toml` and bilingual docs, and switched Git workflow to retain pushed task branches on GitHub via `--no-ff` merges (`chore/repo-license-and-git-policy`). | Branch `feat/core-net-proxy` off `main` to start M1. |
 | 2026-12-28 | M1 | Implemented `net::NetClient` (`rustls-tls` + SOCKS5/HTTP/HTTPS/System/Direct proxy, atomic hot reload, exponential backoff retries, `CancellationToken`, connectivity probe) wired into `LyricsEngine` on `feat/core-net-proxy`; 12 tests passing. | Branch `feat/core-storage-dual-db` off `main` to implement dual-DB SQLite storage (`cache.db` + `userdata.db`). |
+| 2026-12-28 | M1 | Completed `storage::StorageManager` (`cache.db` with Android Clear Cache self-healing + `userdata.db` + `StorageStats` + granular `clear_cache`) wired into `LyricsEngine` on `feat/core-storage-dual-db`; all 15 tests passing and merged to `main`. | Branch `feat/core-lyrics-lrclib` off `main` to start M2 (metadata normalizer, LRC parser, LRCLIB waterfall). |

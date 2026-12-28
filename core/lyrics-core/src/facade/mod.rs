@@ -3,11 +3,12 @@
 use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
-    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, NetConfig, StoragePaths,
+    CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, NetConfig, StorageStats,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::net::NetClient;
+use crate::storage::StorageManager;
 
 /// Callback interface implemented by platform shells to receive asynchronous [`CoreEvent`]s.
 ///
@@ -22,17 +23,19 @@ pub trait CoreEventListener: Send + Sync + 'static {
 pub struct LyricsEngine {
     config: RwLock<CoreConfig>,
     net: NetClient,
+    storage: StorageManager,
     listener: Arc<dyn CoreEventListener>,
 }
 
 impl LyricsEngine {
     /// Initializes a new [`LyricsEngine`] after validating platform-injected configuration.
     pub fn new(config: CoreConfig, listener: Arc<dyn CoreEventListener>) -> CoreResult<Self> {
-        validate_storage_paths(&config.storage)?;
+        let storage = StorageManager::open(config.storage.clone())?;
         let net = NetClient::new(config.network.clone())?;
         Ok(Self {
             config: RwLock::new(config),
             net,
+            storage,
             listener,
         })
     }
@@ -49,6 +52,11 @@ impl LyricsEngine {
     /// Returns a cloned handle to the shared outbound [`NetClient`].
     pub fn net_client(&self) -> NetClient {
         self.net.clone()
+    }
+
+    /// Returns a reference to the dual-DB [`StorageManager`].
+    pub fn storage(&self) -> &StorageManager {
+        &self.storage
     }
 
     /// Atomically hot-reloads global network and proxy settings across all subsystems.
@@ -71,23 +79,20 @@ impl LyricsEngine {
         self.net.test_connectivity(target_url, cancel).await
     }
 
+    /// Computes disk usage across `cache_dir`, `data_dir`, and `assets_dir`.
+    pub fn storage_stats(&self) -> CoreResult<StorageStats> {
+        self.storage.stats()
+    }
+
+    /// Clears disposable cached records for the requested [`CacheScope`].
+    pub fn clear_cache(&self, scope: CacheScope) -> CoreResult<()> {
+        self.storage.clear_cache(scope)
+    }
+
     /// Emits an event through the registered platform listener.
     pub fn emit(&self, event: CoreEvent) {
         self.listener.on_event(event);
     }
-}
-
-fn validate_storage_paths(paths: &StoragePaths) -> CoreResult<()> {
-    if paths.cache_dir.trim().is_empty()
-        || paths.data_dir.trim().is_empty()
-        || paths.assets_dir.trim().is_empty()
-    {
-        return Err(CoreError::new(
-            ErrorCode::InvalidConfig,
-            "StoragePaths (cache_dir, data_dir, assets_dir) must all be non-empty",
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -98,6 +103,7 @@ mod tests {
         AnnotatorConfig, CoreConfig, CoreEvent, NetConfig, StoragePaths, TrackIdentity,
         CONTRACT_SCHEMA_VERSION,
     };
+    use tempfile::tempdir;
 
     use super::*;
 
@@ -121,13 +127,13 @@ mod tests {
         }
     }
 
-    fn sample_config() -> CoreConfig {
+    fn sample_config(base: &std::path::Path) -> CoreConfig {
         CoreConfig {
             schema_version: CONTRACT_SCHEMA_VERSION,
             storage: StoragePaths {
-                cache_dir: "/tmp/la-cache".to_string(),
-                data_dir: "/tmp/la-data".to_string(),
-                assets_dir: "/tmp/la-assets".to_string(),
+                cache_dir: base.join("cache").to_string_lossy().to_string(),
+                data_dir: base.join("data").to_string_lossy().to_string(),
+                assets_dir: base.join("assets").to_string_lossy().to_string(),
             },
             network: NetConfig::default(),
             annotator: AnnotatorConfig::default(),
@@ -140,7 +146,8 @@ mod tests {
 
     #[test]
     fn engine_rejects_empty_storage_paths() {
-        let mut cfg = sample_config();
+        let dir = tempdir().expect("create tempdir");
+        let mut cfg = sample_config(dir.path());
         cfg.storage.cache_dir = "   ".to_string();
 
         let listener = Arc::new(RecordingListener::new());
@@ -151,10 +158,15 @@ mod tests {
     }
 
     #[test]
-    fn engine_initializes_and_emits_events() {
+    fn engine_initializes_storage_and_emits_events() {
+        let dir = tempdir().expect("create tempdir");
         let listener = Arc::new(RecordingListener::new());
-        let engine =
-            LyricsEngine::new(sample_config(), listener.clone()).expect("valid config must init");
+        let engine = LyricsEngine::new(sample_config(dir.path()), listener.clone())
+            .expect("valid config must init");
+
+        let stats = engine.storage_stats().expect("storage stats");
+        assert!(stats.cache_bytes > 0);
+        assert!(stats.userdata_bytes > 0);
 
         engine.emit(CoreEvent::TrackChanged {
             track_fingerprint: "fp-demo".to_string(),

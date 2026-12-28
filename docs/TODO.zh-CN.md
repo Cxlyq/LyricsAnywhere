@@ -2,7 +2,7 @@
 
 > 语言：[English](TODO.md) | **简体中文**
 > **最后更新**：2026-12-28
-> **当前阶段**：`M1：统一网络代理层（net）与双库存储层（storage）`（待开始，M0 已完成）
+> **当前阶段**：`M2：多级歌词检索与 LRC 解析（lyrics）`（待开始，M0 与 M1 已完成）
 > **当前分支**：`main`
 > **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
 
@@ -38,11 +38,11 @@
 - [x] 规范 Git 主分支为 `main`，完成 M0 提交并推送至 GitHub 远端 `origin`
 - [x] 引入官方 GNU GPLv3（`GPL-3.0-only`）开源协议 `LICENSE` 并确立远端开发分支留存溯源规则
 
-### M1：统一网络代理层（`net`）与双库存储层（`storage`）
+### M1：统一网络代理层（`net`）与双库存储层（`storage`）（已完成）
 - [x] 分支 `feat/core-net-proxy`：实现 `NetClient`（`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` 代理、超时重试、热更新与连通性测试）
-- [ ] 分支 `feat/core-storage-dual-db`：实现 `CacheStore` (`cache.db`) 与 `UserDataStore` (`userdata.db`) 及 SQLite Schema Migration
-- [ ] 实现 `StorageStats` 统计与 `clear_cache(CacheScope)`
-- [ ] 专项测试：模拟 Android 清除缓存（物理删除 `cache.db`），验证自动重建与 `userdata.db` 零影响
+- [x] 分支 `feat/core-storage-dual-db`：实现 `CacheStore` (`cache.db`) 与 `UserDataStore` (`userdata.db`) 及 SQLite Schema Migration
+- [x] 实现 `StorageStats` 统计与 `clear_cache(CacheScope)`
+- [x] 专项测试：模拟 Android 清除缓存（物理删除 `cache.db`），验证自动重建与 `userdata.db` 零影响
 
 ### M2：多级歌词检索与 LRC 解析（`lyrics`）
 - [ ] 分支 `feat/core-lyrics-lrclib`：实现曲目元数据清洗器（剥离 Remastered / feat / 全半角归一化）与 `TrackFingerprint`
@@ -100,3 +100,4 @@
 | 2026-12-28 | M0 | 完成架构定型、Conda `lyrics-anywhere` Rust 1.100.1 环境搭建、中英文双语 `docs/` 文档体系、Cargo Workspace、`lyrics-types` v1 契约代码、CI 工作流并推送至 GitHub `main`；`fmt`/`clippy`/`test` 全绿。 | 下一步：从 `main` 切出 `feat/core-net-proxy` 启动 M1（统一网络与代理层 + 双库 SQLite 存储层）。 |
 | 2026-12-28 | M0 | 引入官方 GNU GPLv3（`GPL-3.0-only`）`LICENSE`，更新 `Cargo.toml` 与双语文档，并将 Git 规范升级为“开发分支推送至 GitHub 且 `--no-ff` 合并后保留溯源”（`chore/repo-license-and-git-policy`）。 | 下一步：从 `main` 切出 `feat/core-net-proxy` 启动 M1。 |
 | 2026-12-28 | M1 | 在 `feat/core-net-proxy` 完成 `net::NetClient`（`rustls-tls` + Direct/System/HTTP/HTTPS/SOCKS5 代理、原子热更新、退避重试、`CancellationToken`、连通性探测）并接入 `LyricsEngine`，12 项测试全绿。 | 下一步：从 `main` 切出 `feat/core-storage-dual-db` 实现双库 SQLite 存储层。 |
+| 2026-12-28 | M1 | 在 `feat/core-storage-dual-db` 完成 `storage::StorageManager`（`cache.db` 外部清空自愈 + `userdata.db` 受保护持久化 + `StorageStats` + 按范围 `clear_cache`）并接入 `LyricsEngine`，全部 15 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-lyrics-lrclib` 启动 M2（曲目清洗、LRC 解析、LRCLIB 瀑布流检索）。 |
