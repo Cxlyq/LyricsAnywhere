@@ -127,6 +127,10 @@ impl LyricProvider for LrclibProvider {
         }
 
         // Step 1: Try exact match via `/api/get` using raw metadata first.
+        // Only short-circuit immediately when the exact hit actually provides synced LRC lines;
+        // if it is plain-text-only, keep it as a fallback candidate and continue to `/api/search`
+        // so synced editions of the same track (e.g. Single / Spotify / album variants) win.
+        let mut exact_plain_fallback: Option<LrclibRecord> = None;
         if let Some(record) = self
             .try_exact_get(
                 query.track.title.trim(),
@@ -137,13 +141,20 @@ impl LyricProvider for LrclibProvider {
             )
             .await?
         {
-            if let Some(doc) = record_to_document(&record, track_fingerprint)? {
-                return Ok(Some(doc));
+            if !record.instrumental && has_non_empty(&record.synced_lyrics) {
+                if let Some(doc) = record_to_document(&record, track_fingerprint)? {
+                    if doc.is_synced {
+                        return Ok(Some(doc));
+                    }
+                }
+            }
+            if !record.instrumental && has_any_lyrics(&record) {
+                exact_plain_fallback = Some(record);
             }
         }
 
         // Step 2: Structured fuzzy search using cleaned title & artist.
-        let mut candidates = if !cleaned_artist.is_empty() {
+        let search_result = if !cleaned_artist.is_empty() {
             self.query_search_records(
                 &[
                     ("track_name", &cleaned_title),
@@ -151,9 +162,20 @@ impl LyricProvider for LrclibProvider {
                 ],
                 cancel,
             )
-            .await?
+            .await
         } else {
-            Vec::new()
+            Ok(Vec::new())
+        };
+
+        let mut candidates = match search_result {
+            Ok(records) => records,
+            Err(err) if err.code == ErrorCode::Cancelled => return Err(err),
+            Err(err) => {
+                if let Some(fallback) = exact_plain_fallback {
+                    return record_to_document(&fallback, track_fingerprint);
+                }
+                return Err(err);
+            }
         };
 
         // Step 3: Broad free-text `q` fallback when structured search yields no results.
@@ -163,9 +185,25 @@ impl LyricProvider for LrclibProvider {
             } else {
                 format!("{cleaned_title} {cleaned_artist}")
             };
-            candidates = self
+            match self
                 .query_search_records(&[("q", &combined_q)], cancel)
-                .await?;
+                .await
+            {
+                Ok(records) => candidates = records,
+                Err(err) if err.code == ErrorCode::Cancelled => return Err(err),
+                Err(err) => {
+                    if let Some(fallback) = exact_plain_fallback {
+                        return record_to_document(&fallback, track_fingerprint);
+                    }
+                    return Err(err);
+                }
+            }
+        }
+
+        if let Some(fallback) = exact_plain_fallback {
+            if !candidates.iter().any(|c| c.id == fallback.id) {
+                candidates.push(fallback);
+            }
         }
 
         let best = select_best_candidate(

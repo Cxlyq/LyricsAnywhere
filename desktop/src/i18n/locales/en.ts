@@ -214,6 +214,8 @@ export const en = {
   "overlay.lockTitle": "Lock overlay ({hotkey} to unlock)",
   "overlay.settings": "Settings",
   "overlay.searchingLyrics": "Searching lyrics...",
+  "overlay.plainLyricsOnly":
+    "Plain lyrics only (no timestamps) — use manual search in Settings to switch",
   "overlay.ready": "LyricsAnywhere Ready",
   "overlay.mockMode": "Mock Mode",
   "overlay.mockPlay": "Play",
