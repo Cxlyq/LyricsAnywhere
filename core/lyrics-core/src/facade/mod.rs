@@ -3,12 +3,14 @@
 use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
-    CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, LyricDocument,
-    LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig,
-    StorageStats, SyncSnapshot, TrackIdentity,
+    AssetDescriptor, CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode,
+    LyricDocument, LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput,
+    NetConfig, StorageStats, SyncSnapshot, TrackIdentity,
 };
+use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
+use crate::assets::AssetManager;
 use crate::lyrics::{LyricProvider, LyricsService};
 use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
@@ -28,6 +30,7 @@ pub struct LyricsEngine {
     config: RwLock<CoreConfig>,
     net: NetClient,
     storage: Arc<StorageManager>,
+    assets: AssetManager,
     lyrics: LyricsService,
     media_sync: MediaSyncEngine,
     listener: Arc<dyn CoreEventListener>,
@@ -36,18 +39,12 @@ pub struct LyricsEngine {
 impl LyricsEngine {
     /// Initializes a new [`LyricsEngine`] after validating platform-injected configuration.
     pub fn new(config: CoreConfig, listener: Arc<dyn CoreEventListener>) -> CoreResult<Self> {
-        let storage = Arc::new(StorageManager::open(config.storage.clone())?);
-        let net = NetClient::new(config.network.clone())?;
-        let lyrics = LyricsService::new(storage.clone(), net.clone());
-        let media_sync = MediaSyncEngine::new();
-        Ok(Self {
-            config: RwLock::new(config),
-            net,
-            storage,
-            lyrics,
-            media_sync,
+        Self::with_clock(
+            config,
             listener,
-        })
+            Arc::new(crate::media_sync::SystemClock),
+            DEFAULT_TRACK_DEBOUNCE_MS,
+        )
     }
 
     /// Initializes a [`LyricsEngine`] with a custom [`Clock`] and debounce window (for tests/CLI).
@@ -59,12 +56,14 @@ impl LyricsEngine {
     ) -> CoreResult<Self> {
         let storage = Arc::new(StorageManager::open(config.storage.clone())?);
         let net = NetClient::new(config.network.clone())?;
+        let assets = AssetManager::new(config.storage.clone(), net.clone(), listener.clone());
         let lyrics = LyricsService::new(storage.clone(), net.clone());
         let media_sync = MediaSyncEngine::with_clock(clock, debounce_ms);
         Ok(Self {
             config: RwLock::new(config),
             net,
             storage,
+            assets,
             lyrics,
             media_sync,
             listener,
@@ -88,6 +87,44 @@ impl LyricsEngine {
     /// Returns a reference to the dual-DB [`StorageManager`].
     pub fn storage(&self) -> &StorageManager {
         &self.storage
+    }
+
+    /// Returns a reference to the large-file [`AssetManager`].
+    pub fn assets(&self) -> &AssetManager {
+        &self.assets
+    }
+
+    /// Lists all manageable large assets with their current installation/memory status.
+    pub fn list_assets(&self) -> CoreResult<Vec<AssetDescriptor>> {
+        self.assets.list_assets()
+    }
+
+    /// Downloads and verifies a manageable asset via the active proxy configuration.
+    pub async fn download_asset(
+        &self,
+        asset_id: &str,
+        cancel: &CancellationToken,
+    ) -> CoreResult<PathBuf> {
+        self.assets.download_asset(asset_id, cancel).await
+    }
+
+    /// Cancels an active download for `asset_id` and cleans up its temporary `.part` file.
+    pub fn cancel_asset_download(&self, asset_id: &str) -> CoreResult<bool> {
+        self.assets.cancel_download(asset_id)
+    }
+
+    /// Imports an offline-downloaded asset file into `assets_dir` after verifying SHA-256.
+    pub fn import_local_asset(
+        &self,
+        asset_id: &str,
+        src_path: impl AsRef<Path>,
+    ) -> CoreResult<PathBuf> {
+        self.assets.import_local_asset(asset_id, src_path)
+    }
+
+    /// Uninstalls an asset from disk (releasing any loaded in-memory dictionary first).
+    pub fn uninstall_asset(&self, asset_id: &str) -> CoreResult<()> {
+        self.assets.uninstall_asset(asset_id, |_id| {})
     }
 
     /// Returns a reference to the multi-level [`LyricsService`].

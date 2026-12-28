@@ -16,6 +16,7 @@ rust-version = "1.78"
 
 [workspace.dependencies]
 async-trait = "0.1"
+futures-util = "0.3"
 lyrics-types = { path = "core/lyrics-types" }
 lyrics-core = { path = "core/lyrics-core" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks", "stream", "gzip", "brotli"] }
