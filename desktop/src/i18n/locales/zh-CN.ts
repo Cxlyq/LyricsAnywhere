@@ -203,6 +203,8 @@ export const zhCN: MessageCatalog = {
   "overlay.lockTitle": "锁定悬浮窗（按 {hotkey} 解锁）",
   "overlay.settings": "设置",
   "overlay.searchingLyrics": "正在匹配歌词...",
+  "overlay.plainLyricsOnly":
+    "当前仅匹配到纯文本歌词（无时间轴）— 可在主窗口手动搜索同步版本",
   "overlay.ready": "LyricsAnywhere 已就绪",
   "overlay.mockMode": "模拟模式",
   "overlay.mockPlay": "播放",

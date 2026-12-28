@@ -209,6 +209,8 @@ export const ja: MessageCatalog = {
   "overlay.lockTitle": "オーバーレイを固定（{hotkey} で解除）",
   "overlay.settings": "設定",
   "overlay.searchingLyrics": "歌詞を検索中...",
+  "overlay.plainLyricsOnly":
+    "タイムスタンプなしの歌詞です — メイン画面の手動検索で同期歌詞に切替できます",
   "overlay.ready": "LyricsAnywhere 待機中",
   "overlay.mockMode": "モックモード",
   "overlay.mockPlay": "再生",

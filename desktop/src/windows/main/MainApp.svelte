@@ -706,7 +706,16 @@
           <div class="pane lyrics-pane">
             <div class="pane-head">
               <div class="track-meta">
-                <h3>{playbackStore.activeTrack?.title ?? i18n.t("lyrics.noActiveTrack")}</h3>
+                <div class="track-title-row">
+                  <h3>{playbackStore.activeTrack?.title ?? i18n.t("lyrics.noActiveTrack")}</h3>
+                  {#if playbackStore.lyrics}
+                    <span class={["tag-pill", { accent: playbackStore.lyrics.isSynced }]}>
+                      {playbackStore.lyrics.isSynced
+                        ? i18n.t("common.synced")
+                        : i18n.t("common.plain")}
+                    </span>
+                  {/if}
+                </div>
                 <p class="muted">
                   {playbackStore.activeTrack?.artist ?? i18n.t("lyrics.startPlayingHint")}
                 </p>
@@ -1774,6 +1783,13 @@
   .track-meta {
     min-width: 0;
     flex: 1;
+  }
+
+  .track-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
   }
 
   .track-meta h3,

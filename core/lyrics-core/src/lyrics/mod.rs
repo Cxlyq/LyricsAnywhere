@@ -533,4 +533,153 @@ mod tests {
         assert_eq!(fetched.lines[0].text, "カスタム手動歌詞");
         assert_eq!(hits.load(Ordering::SeqCst), hits_before_manual);
     }
+
+    #[tokio::test]
+    async fn lrclib_exact_plain_hit_continues_to_search_and_prefers_synced_candidate() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(test_paths(dir.path())).expect("open storage"));
+
+        let (base_url, hits) = spawn_mock_lrclib(|path| {
+            if path.starts_with("/api/get?") {
+                // Exact album/duration hit only has plain lyrics (no timestamps).
+                (
+                    200,
+                    r#"{
+                        "id": 2601636,
+                        "trackName": "盗作",
+                        "artistName": "ヨルシカ",
+                        "albumName": "盗作",
+                        "duration": 239.0,
+                        "instrumental": false,
+                        "syncedLyrics": null,
+                        "plainLyrics": "「音楽の切っ掛けは何だっけ。\n父の持つレコードだったかな。"
+                    }"#
+                    .to_string(),
+                )
+            } else if path.starts_with("/api/search?") {
+                // Search returns both the plain album record and a synced single edition.
+                (
+                    200,
+                    r#"[
+                        {
+                            "id": 2601636,
+                            "trackName": "盗作",
+                            "artistName": "ヨルシカ",
+                            "albumName": "盗作",
+                            "duration": 239.0,
+                            "instrumental": false,
+                            "syncedLyrics": null,
+                            "plainLyrics": "「音楽の切っ掛けは何だっけ。"
+                        },
+                        {
+                            "id": 26831414,
+                            "trackName": "盗作",
+                            "artistName": "ヨルシカ",
+                            "albumName": "盗作 [Single]",
+                            "duration": 239.1,
+                            "instrumental": false,
+                            "syncedLyrics": "[00:15.20]「音楽の切っ掛けは何だっけ。\n[00:19.80]父の持つレコードだったかな。"
+                        }
+                    ]"#
+                    .to_string(),
+                )
+            } else {
+                (404, "{}".to_string())
+            }
+        })
+        .await;
+
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            max_retries: 0,
+            ..NetConfig::default()
+        })
+        .expect("net client");
+
+        let provider = Arc::new(LrclibProvider::with_base_url(net, base_url));
+        let service = LyricsService::with_providers(storage, vec![provider]);
+
+        let query = LyricsQuery {
+            track: TrackIdentity {
+                title: "盗作".to_string(),
+                artist: "ヨルシカ".to_string(),
+                album: Some("盗作".to_string()),
+                duration_ms: Some(239_000),
+                source_app: "spotify".to_string(),
+            },
+            force_refresh: false,
+            preferred_provider: None,
+        };
+
+        let cancel = CancellationToken::new();
+        let doc = service
+            .fetch_lyrics(&query, &cancel)
+            .await
+            .expect("should upgrade plain exact hit to synced search match");
+        assert!(doc.is_synced);
+        assert_eq!(doc.lines[0].start_ms, Some(15_200));
+        assert_eq!(doc.lines[0].text, "「音楽の切っ掛けは何だっけ。");
+        assert!(hits.load(Ordering::SeqCst) >= 2);
+    }
+
+    #[tokio::test]
+    async fn lrclib_exact_plain_hit_falls_back_gracefully_when_no_synced_exists() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(test_paths(dir.path())).expect("open storage"));
+
+        let (base_url, _hits) = spawn_mock_lrclib(|path| {
+            if path.starts_with("/api/get?") {
+                (
+                    200,
+                    r#"{
+                        "id": 99001,
+                        "trackName": "Rare Track",
+                        "artistName": "Indie Artist",
+                        "albumName": "EP",
+                        "duration": 200.0,
+                        "instrumental": false,
+                        "syncedLyrics": null,
+                        "plainLyrics": "First plain line\nSecond plain line"
+                    }"#
+                    .to_string(),
+                )
+            } else if path.starts_with("/api/search?") {
+                (200, "[]".to_string())
+            } else {
+                (404, "{}".to_string())
+            }
+        })
+        .await;
+
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            max_retries: 0,
+            ..NetConfig::default()
+        })
+        .expect("net client");
+
+        let provider = Arc::new(LrclibProvider::with_base_url(net, base_url));
+        let service = LyricsService::with_providers(storage, vec![provider]);
+
+        let query = LyricsQuery {
+            track: TrackIdentity {
+                title: "Rare Track".to_string(),
+                artist: "Indie Artist".to_string(),
+                album: Some("EP".to_string()),
+                duration_ms: Some(200_000),
+                source_app: "spotify".to_string(),
+            },
+            force_refresh: false,
+            preferred_provider: None,
+        };
+
+        let cancel = CancellationToken::new();
+        let doc = service
+            .fetch_lyrics(&query, &cancel)
+            .await
+            .expect("should keep plain exact hit when search has no synced candidates");
+        assert!(!doc.is_synced);
+        assert_eq!(doc.lines.len(), 2);
+        assert_eq!(doc.lines[0].text, "First plain line");
+    }
 }

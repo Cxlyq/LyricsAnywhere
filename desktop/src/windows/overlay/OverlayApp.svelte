@@ -193,6 +193,8 @@
             isActive={false}
           />
         </div>
+      {:else if playbackStore.lyrics && !playbackStore.lyrics.isSynced}
+        <p class="placeholder-text">{i18n.t("overlay.plainLyricsOnly")}</p>
       {:else if playbackStore.lastError}
         <p class="placeholder-text">{i18n.tError(playbackStore.lastError)}</p>
       {:else}
