@@ -8,7 +8,7 @@ pub mod manifest;
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -17,8 +17,10 @@ use futures_util::StreamExt;
 use lyrics_types::{
     AssetDescriptor, AssetState, CoreError, CoreEvent, CoreResult, ErrorCode, StoragePaths,
 };
+use lzma_rust2::XzReader;
 use reqwest::StatusCode;
 use sha2::{Digest, Sha256};
+use tar::Archive;
 use tokio_util::sync::CancellationToken;
 
 use crate::facade::CoreEventListener;
@@ -266,7 +268,12 @@ impl AssetManager {
         let staging_path =
             Path::new(&self.paths.assets_dir).join(format!("{}.tmp", entry.filename));
 
-        if let Err(err) = fs::copy(src_path, &staging_path) {
+        if is_xz_archive(src_path) {
+            if let Err(err) = extract_dictionary_from_tar_xz(src_path, &staging_path) {
+                let _ = fs::remove_file(&staging_path);
+                return Err(err);
+            }
+        } else if let Err(err) = fs::copy(src_path, &staging_path) {
             let _ = fs::remove_file(&staging_path);
             return Err(CoreError::new(
                 ErrorCode::AssetError,
@@ -475,7 +482,22 @@ impl AssetManager {
         }
 
         let dest_path = Path::new(&self.paths.assets_dir).join(&entry.filename);
-        atomic_move(&part_path, &dest_path)?;
+        if is_xz_archive(&part_path) {
+            let extracted_tmp =
+                Path::new(&self.paths.assets_dir).join(format!("{}.extract.tmp", entry.filename));
+            let extract_res = extract_dictionary_from_tar_xz(&part_path, &extracted_tmp);
+            let _ = fs::remove_file(&part_path);
+            if let Err(err) = extract_res {
+                let _ = fs::remove_file(&extracted_tmp);
+                return Err(err);
+            }
+            if let Err(err) = atomic_move(&extracted_tmp, &dest_path) {
+                let _ = fs::remove_file(&extracted_tmp);
+                return Err(err);
+            }
+        } else {
+            atomic_move(&part_path, &dest_path)?;
+        }
 
         let installed_bytes = fs::metadata(&dest_path)
             .map(|m| m.len())
@@ -578,8 +600,96 @@ fn verify_sha256(path: &Path, expected_hex: &str) -> CoreResult<()> {
     Ok(())
 }
 
+/// XZ stream header magic bytes (`\xFD7zXZ\x00`).
+const XZ_MAGIC: [u8; 6] = [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00];
+
+/// Returns `true` when `path` begins with an XZ container magic header (e.g. Vibrato `.tar.xz` releases).
+pub(crate) fn is_xz_archive(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 6];
+    matches!(file.read_exact(&mut magic), Ok(()) if magic == XZ_MAGIC)
+}
+
+/// Extracts the inner Vibrato dictionary file (`*.dic.zst` or `*.dic`) from a `.tar.xz` archive
+/// into `dest_path` using pure-Rust streaming decompression.
+pub(crate) fn extract_dictionary_from_tar_xz(
+    archive_path: &Path,
+    dest_path: &Path,
+) -> CoreResult<u64> {
+    let file = File::open(archive_path).map_err(|err| {
+        CoreError::new(
+            ErrorCode::AssetError,
+            "Failed to open downloaded .tar.xz dictionary archive",
+        )
+        .with_detail(err.to_string())
+    })?;
+
+    let buffered = BufReader::with_capacity(256 * 1024, file);
+    let xz_reader = XzReader::new(buffered, true);
+    let mut archive = Archive::new(xz_reader);
+
+    let entries = archive.entries().map_err(|err| {
+        CoreError::new(
+            ErrorCode::AssetError,
+            "Failed to read entries from .tar.xz dictionary archive",
+        )
+        .with_detail(err.to_string())
+    })?;
+
+    for entry_res in entries {
+        let mut entry = entry_res.map_err(|err| {
+            CoreError::new(
+                ErrorCode::AssetError,
+                "Corrupted tar entry inside .tar.xz dictionary archive",
+            )
+            .with_detail(err.to_string())
+        })?;
+
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+
+        let entry_path = entry
+            .path()
+            .map(|p| p.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+
+        if entry_path.ends_with(".dic.zst") || entry_path.ends_with(".dic") {
+            let mut out = File::create(dest_path).map_err(|err| {
+                CoreError::new(
+                    ErrorCode::StorageError,
+                    "Failed to create extracted dictionary file",
+                )
+                .with_detail(err.to_string())
+            })?;
+            let written = std::io::copy(&mut entry, &mut out).map_err(|err| {
+                CoreError::new(
+                    ErrorCode::AssetError,
+                    "Failed to extract dictionary payload from .tar.xz archive",
+                )
+                .with_detail(err.to_string())
+            })?;
+            out.flush().map_err(|err| {
+                CoreError::new(
+                    ErrorCode::StorageError,
+                    "Failed to flush extracted dictionary file",
+                )
+                .with_detail(err.to_string())
+            })?;
+            return Ok(written);
+        }
+    }
+
+    Err(CoreError::new(
+        ErrorCode::AssetError,
+        "No Vibrato dictionary (*.dic.zst or *.dic) found inside .tar.xz archive",
+    ))
+}
+
 /// Atomically moves `src` to `dst`, falling back to copy + remove across mount points.
-fn atomic_move(src: &Path, dst: &Path) -> CoreResult<()> {
+pub(crate) fn atomic_move(src: &Path, dst: &Path) -> CoreResult<()> {
     if fs::rename(src, dst).is_ok() {
         return Ok(());
     }

@@ -52,8 +52,21 @@ impl JapaneseAnnotator {
         }
     }
 
-    /// Loads a Vibrato dictionary file from disk (supports both `.dic.zst` and uncompressed `.dic`).
+    /// Loads a Vibrato dictionary file from disk (supports `.dic.zst`, uncompressed `.dic`,
+    /// and transparently self-heals legacy `.tar.xz` archives previously saved before extraction).
     pub fn load_from_file(&self, asset_id: impl Into<String>, path: &Path) -> CoreResult<()> {
+        if crate::assets::is_xz_archive(path) {
+            let temp_extracted = path.with_extension("extract.tmp");
+            if let Err(err) = crate::assets::extract_dictionary_from_tar_xz(path, &temp_extracted) {
+                let _ = std::fs::remove_file(&temp_extracted);
+                return Err(err);
+            }
+            if let Err(err) = crate::assets::atomic_move(&temp_extracted, path) {
+                let _ = std::fs::remove_file(&temp_extracted);
+                return Err(err);
+            }
+        }
+
         let mut file = File::open(path).map_err(|err| {
             CoreError::new(
                 ErrorCode::DictionaryNotReady,
