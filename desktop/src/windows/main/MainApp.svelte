@@ -205,28 +205,51 @@
     await bridge.updateUiSettings(next);
   }
 
-  async function saveProxy(): Promise<void> {
-    if (!coreSettings) return;
+  async function buildCurrentNetConfig() {
+    if (!coreSettings) return null;
     const proxy: ProxyConfig =
       proxyMode === "custom"
-        ? { mode: "custom", scheme: proxyScheme, host: proxyHost, port: Number(proxyPort) }
+        ? {
+            mode: "custom",
+            scheme: proxyScheme,
+            host: proxyHost.trim(),
+            port: Number(proxyPort),
+          }
         : { mode: proxyMode };
 
-    await bridge.updateNetworkConfig({
+    return {
       ...coreSettings.network,
       proxy,
-    });
-    hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = "Network proxy updated and persisted.";
+    };
+  }
+
+  async function saveProxy(): Promise<boolean> {
+    const nextCfg = await buildCurrentNetConfig();
+    if (!nextCfg) return false;
+    try {
+      await bridge.updateNetworkConfig(nextCfg);
+      hydrateSettingsForm(await bridge.getCoreSettingsView());
+      statusBanner = "Network proxy updated and persisted.";
+      return true;
+    } catch (err) {
+      const coreErr = err as CoreError;
+      const detail = coreErr.detail ? ` (${coreErr.detail})` : "";
+      connectivityMsg = `Invalid proxy config: ${coreErr.message ?? String(err)}${detail}`;
+      return false;
+    }
   }
 
   async function probeProxy(): Promise<void> {
-    connectivityMsg = "Testing connectivity...";
+    connectivityMsg = "Applying proxy and testing connectivity...";
+    const saved = await saveProxy();
+    if (!saved) return;
     try {
       const latency = await bridge.testConnectivity("https://lrclib.net");
       connectivityMsg = `Connected to lrclib.net in ${latency} ms`;
     } catch (err) {
-      connectivityMsg = `Probe failed: ${(err as CoreError).message ?? String(err)}`;
+      const coreErr = err as CoreError;
+      const detail = coreErr.detail ? ` — ${coreErr.detail}` : "";
+      connectivityMsg = `Probe failed: ${coreErr.message ?? String(err)}${detail}`;
     }
   }
 
@@ -621,13 +644,16 @@
         {#if proxyMode === "custom"}
           <div class="inline-actions">
             <select bind:value={proxyScheme}>
-              <option value="socks5">SOCKS5</option>
-              <option value="http">HTTP</option>
-              <option value="https">HTTPS</option>
+              <option value="http">HTTP (HTTP/HTTPS traffic — v2rayN / Clash)</option>
+              <option value="socks5">SOCKS5 (SOCKS5h — v2rayN / Clash)</option>
+              <option value="https">HTTPS (TLS-encrypted proxy server)</option>
             </select>
             <input type="text" bind:value={proxyHost} placeholder="127.0.0.1" />
             <input type="number" bind:value={proxyPort} min="1" max="65535" />
           </div>
+          <p class="muted">
+            Tip: Local proxy apps on 127.0.0.1 (e.g. v2rayN, Clash) use HTTP or SOCKS5 even when accessing HTTPS websites. Only choose HTTPS if the proxy server itself requires TLS.
+          </p>
         {/if}
 
         <div class="inline-actions">
