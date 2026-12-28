@@ -103,9 +103,9 @@ Core **never** guesses OS paths. Platform shells inject `StoragePaths` at startu
 ## 4. Git Repository & Branch Management Rules
 
 ### 4.1 Monorepo & Branching Policy
-- **Unified Monorepo with Directory Isolation**: `core`, `desktop`, and `android` live together in `LyricsAnywhere` so DTO contract updates remain atomic across all platforms. **Never** use separate long-lived branches for different modules or platforms.
+- **Unified Monorepo with Directory Isolation**: `core`, `desktop`, and `android` live together in `LyricsAnywhere` so DTO contract updates remain atomic across all platforms. **Never** use separate long-lived branches to isolate different modules or platforms.
 - **Single Long-Lived Trunk (`main`)**: `main` must always compile and pass all tests. Never commit half-finished work directly onto `main`.
-- **Short-Lived Task Branches (Delete After Merge)**: Branch off `main` for each task/sub-module, pass all checks, merge back into `main`, and delete the branch immediately.
+- **Traceable Task Branches (Push & Retain)**: Branch off `main` for each task/sub-module, push the development branch to GitHub (`git push -u origin <branch>`), merge back into `main` with `--no-ff` after passing all checks, and **retain the development branch on GitHub** (do not delete after merge) so every branch and merge history remains fully traceable.
 
 ### 4.2 Branch Naming Convention
 Format: `<type>/<scope>-<short-desc>`
@@ -130,3 +130,11 @@ Component-scoped semantic tags:
 2. **Contract First**: Any change to public DTOs or events must update `core/lyrics-types` and both language versions of `docs/core-contract` first.
 3. **Small Verified Commits**: Run `fmt` + `clippy` + `test`, update both `docs/TODO.md` and `docs/TODO.zh-CN.md` (checkboxes + handoff log), and commit following Conventional Commits.
 4. **Consistent Local Environment**: Use the dedicated Conda environment `lyrics-anywhere` (`conda activate lyrics-anywhere`).
+
+---
+
+## 6. Open-Source License
+
+LyricsAnywhere is licensed under the **GNU General Public License v3.0 (`GPL-3.0-only`)** (see [LICENSE](../LICENSE)):
+- Free for everyone to use, study, modify, and redistribute.
+- Strong copyleft: any distributed derivative work based on this project must also open-source its corresponding source code under GPLv3.

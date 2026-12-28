@@ -44,3 +44,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+---
+
+## 开源协议
+
+本项目基于 **GNU General Public License v3.0（`GPL-3.0-only`）** 开源，面向所有人免费使用；任何基于本项目二次开发并分发的衍生作品亦须按同等协议开源其源代码。完整协议文本见 [LICENSE](LICENSE)。
