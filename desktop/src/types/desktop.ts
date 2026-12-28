@@ -27,6 +27,8 @@ export interface DesktopCapabilities {
   supportsSystemTray: boolean;
 }
 
+export type CloseBehavior = "hideToTray" | "quit";
+
 export interface DesktopUiSettings {
   showFurigana: boolean;
   showRomaji: boolean;
@@ -42,6 +44,7 @@ export interface DesktopUiSettings {
   backgroundOpacity: number;
   autoHideWhenPaused: boolean;
   unlockHotkey: string;
+  closeBehavior: CloseBehavior;
   ignoredMediaApps: string[];
 }
 
@@ -126,5 +129,6 @@ export const DEFAULT_UI_SETTINGS: DesktopUiSettings = {
   backgroundOpacity: 0.42,
   autoHideWhenPaused: false,
   unlockHotkey: "Ctrl+Alt+L",
+  closeBehavior: "hideToTray",
   ignoredMediaApps: [],
 };

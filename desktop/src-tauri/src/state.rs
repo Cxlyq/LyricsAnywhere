@@ -70,9 +70,16 @@ pub struct DesktopUiSettings {
     pub auto_hide_when_paused: bool,
     /// Global shortcut string used to lock/unlock click-through mode.
     pub unlock_hotkey: String,
+    /// Action when clicking the main window close button (`"hideToTray"` or `"quit"`).
+    #[serde(default = "default_close_behavior")]
+    pub close_behavior: String,
     /// Media session source app identifiers to ignore.
     #[serde(default)]
     pub ignored_media_apps: Vec<String>,
+}
+
+fn default_close_behavior() -> String {
+    "hideToTray".to_string()
 }
 
 impl Default for DesktopUiSettings {
@@ -93,6 +100,7 @@ impl Default for DesktopUiSettings {
             background_opacity: 0.42,
             auto_hide_when_paused: false,
             unlock_hotkey: "Ctrl+Alt+L".to_string(),
+            close_behavior: default_close_behavior(),
             ignored_media_apps: Vec::new(),
         }
     }
@@ -233,7 +241,7 @@ pub enum DesktopEvent {
     /// Overlay visibility or click-through lock changed.
     OverlayStateChanged(OverlayWindowState),
     /// Cross-window UI settings updated.
-    UiSettingsChanged(DesktopUiSettings),
+    UiSettingsChanged(Box<DesktopUiSettings>),
 }
 
 /// In-memory cache of the latest playback/lyrics state for instant window hydration.
@@ -492,5 +500,17 @@ mod tests {
         let json = serde_json::to_string(&view).expect("serialize CoreSettingsView");
         assert!(json.contains("\"preferredDictionaryId\":\"ja-ipadic-v1\""));
         assert!(json.contains("\"idleUnloadSecs\":300"));
+    }
+
+    #[test]
+    fn ui_settings_deserializes_legacy_json_with_default_close_behavior() {
+        let mut value = serde_json::to_value(DesktopUiSettings::default()).expect("to value");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("closeBehavior");
+        let decoded: DesktopUiSettings =
+            serde_json::from_value(value).expect("deserialize legacy ui settings");
+        assert_eq!(decoded.close_behavior, "hideToTray");
     }
 }

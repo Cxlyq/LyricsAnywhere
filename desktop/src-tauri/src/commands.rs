@@ -335,7 +335,10 @@ pub fn update_ui_settings(
     if next_hotkey != prev_hotkey {
         let _ = tray::register_unlock_hotkey(&app, &next_hotkey);
     }
-    let _ = app.emit("desktop-event", DesktopEvent::UiSettingsChanged(settings));
+    let _ = app.emit(
+        "desktop-event",
+        DesktopEvent::UiSettingsChanged(Box::new(settings)),
+    );
     Ok(())
 }
 
@@ -353,5 +356,11 @@ pub fn set_overlay_visible(app: AppHandle, visible: bool) -> CoreResult<()> {
 pub fn open_main_window(app: AppHandle, tab: Option<String>) -> CoreResult<()> {
     let _ = tab;
     tray::show_main_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) -> CoreResult<()> {
+    tray::graceful_quit(&app);
     Ok(())
 }

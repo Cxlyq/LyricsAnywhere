@@ -796,5 +796,9 @@ export function createMockBridge(): DesktopBridge {
         window.open(`/main.html${suffix}`, "_blank");
       }
     },
+
+    async quitApp() {
+      // No-op in standalone browser mock mode.
+    },
   };
 }

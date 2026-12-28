@@ -14,7 +14,11 @@
     RomajiStyle,
     TranslatorConfig,
   } from "../../types/core";
-  import type { CoreSettingsView, DesktopUiSettings } from "../../types/desktop";
+  import type {
+  CloseBehavior,
+  CoreSettingsView,
+  DesktopUiSettings,
+} from "../../types/desktop";
 
   type TabId = "lyrics" | "appearance" | "network" | "assets";
   type TranslatorMode = "none" | "llmBatch" | "azure" | "google" | "deepL";
@@ -427,6 +431,14 @@
       >
         {overlayStore.windowState.visible ? "Hide Overlay" : "Show Overlay"}
       </button>
+      <button
+        type="button"
+        class="btn-danger"
+        title="Exit LyricsAnywhere completely (closes both Main window and Floating Overlay)"
+        onclick={() => void bridge.quitApp()}
+      >
+        Quit LyricsAnywhere
+      </button>
       {#if bridge.isMock && bridge.mockControls}
         <button
           type="button"
@@ -675,6 +687,19 @@
             onchange={(e) => void saveUiPatch({ unlockHotkey: e.currentTarget.value.trim() })}
             placeholder="Ctrl+Alt+L"
           />
+        </label>
+        <label class="field">
+          <span>Main Window Close Button Behavior</span>
+          <select
+            value={overlayStore.uiSettings.closeBehavior}
+            onchange={(e) =>
+              void saveUiPatch({
+                closeBehavior: e.currentTarget.value as CloseBehavior,
+              })}
+          >
+            <option value="hideToTray">Minimize to System Tray (keep floating lyrics)</option>
+            <option value="quit">Quit Application Completely</option>
+          </select>
         </label>
       </section>
     {:else if activeTab === "network"}
@@ -1194,6 +1219,21 @@
     border: 1px solid var(--border-subtle);
     background: transparent;
     color: var(--text-primary);
+  }
+
+  .btn-danger {
+    border: 1px solid color-mix(in srgb, #ef4444 45%, transparent);
+    background: color-mix(in srgb, #ef4444 10%, transparent);
+    color: #ef4444;
+    border-radius: 8px;
+    padding: 0.45rem 0.85rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-danger:hover {
+    background: color-mix(in srgb, #ef4444 18%, transparent);
   }
 
   .badge {
