@@ -130,6 +130,28 @@ impl NetClient {
         })
     }
 
+    /// Performs an HTTP GET and deserializes JSON, returning `Ok(None)` cleanly on HTTP `404`.
+    pub async fn get_json_optional<T: DeserializeOwned>(
+        &self,
+        url: &str,
+        cancel: &CancellationToken,
+    ) -> CoreResult<Option<T>> {
+        let Some(response) = self
+            .send_inner_optional(cancel, true, true, |client| client.get(url))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let text = read_text_with_cancel(response, cancel).await?;
+        serde_json::from_str(&text).map(Some).map_err(|err| {
+            CoreError::new(
+                ErrorCode::ProviderError,
+                "Failed to decode JSON response from upstream provider",
+            )
+            .with_detail(err.to_string())
+        })
+    }
+
     /// Performs an HTTP POST with a JSON body and deserializes the JSON response.
     pub async fn post_json<B: Serialize, T: DeserializeOwned>(
         &self,
@@ -203,6 +225,28 @@ impl NetClient {
     where
         F: Fn(&Client) -> RequestBuilder,
     {
+        match self
+            .send_inner_optional(cancel, apply_total_timeout, false, build_req)
+            .await?
+        {
+            Some(resp) => Ok(resp),
+            None => Err(CoreError::new(
+                ErrorCode::InternalError,
+                "Unexpected empty response when 404 suppression is disabled",
+            )),
+        }
+    }
+
+    async fn send_inner_optional<F>(
+        &self,
+        cancel: &CancellationToken,
+        apply_total_timeout: bool,
+        none_on_not_found: bool,
+        build_req: F,
+    ) -> CoreResult<Option<Response>>
+    where
+        F: Fn(&Client) -> RequestBuilder,
+    {
         if cancel.is_cancelled() {
             return Err(CoreError::new(
                 ErrorCode::Cancelled,
@@ -249,9 +293,12 @@ impl NetClient {
 
             let outcome = match send_fut.await {
                 Ok(resp) => {
+                    if none_on_not_found && resp.status() == StatusCode::NOT_FOUND {
+                        return Ok(None);
+                    }
                     let retry_after = parse_retry_after(&resp);
                     match check_status(resp) {
-                        Ok(ok_resp) => return Ok(ok_resp),
+                        Ok(ok_resp) => return Ok(Some(ok_resp)),
                         Err(err) => (err, retry_after),
                     }
                 }

@@ -2,7 +2,7 @@
 
 > Language: **English** | [简体中文](TODO.zh-CN.md)
 > **Last Updated**: 2026-12-28
-> **Active Milestone**: `M2: Multi-Level Lyrics Search & LRC Parser (lyrics)` *(ready to start; M0 & M1 completed)*
+> **Active Milestone**: `M3: Media Playback Ingestion & Timeline Sync (media_sync)` *(ready to start; M0–M2 completed)*
 > **Active Branch**: `main`
 > **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
@@ -44,11 +44,11 @@
 - [x] Implement `StorageStats` calculation and `clear_cache(CacheScope)`
 - [x] Resilience test: physically delete `cache.db` (simulating Android "Clear Cache") and verify automatic rebuild with zero impact on `userdata.db`
 
-### M2: Multi-Level Lyrics Search & LRC Parser (`lyrics`)
-- [ ] Branch `feat/core-lyrics-lrclib`: implement metadata normalizer (strip Remastered / feat / fullwidth normalization) and `TrackFingerprint`
-- [ ] Implement LRC parser (standard LRC, multi-timestamp lines, enhanced word-level LRC, dual-language merging, plain-text fallback)
-- [ ] Implement `LrclibProvider` (exact match + fuzzy search fallback) and L0→L1→L2 waterfall pipeline
-- [ ] Support manual `.lrc` import and manual keyword candidate search
+### M2: Multi-Level Lyrics Search & LRC Parser (`lyrics`) (Completed)
+- [x] Branch `feat/core-lyrics-lrclib`: implement metadata normalizer (strip Remastered / feat / fullwidth normalization) and `TrackFingerprint`
+- [x] Implement LRC parser (standard LRC, multi-timestamp lines, enhanced word-level LRC, dual-language merging, plain-text fallback)
+- [x] Implement `LrclibProvider` (exact match + fuzzy search fallback) and L0→L1→L2 waterfall pipeline
+- [x] Support manual `.lrc` import and manual keyword candidate search
 
 ### M3: Media Playback Ingestion & Timeline Sync (`media_sync`)
 - [ ] Branch `feat/core-media-sync`: implement track-change debouncing, monotonic clock interpolation, playback rate / pause / seek calibration
@@ -101,3 +101,4 @@
 | 2026-12-28 | M0 | Adopted official GNU GPLv3 (`GPL-3.0-only`) `LICENSE`, updated `Cargo.toml` and bilingual docs, and switched Git workflow to retain pushed task branches on GitHub via `--no-ff` merges (`chore/repo-license-and-git-policy`). | Branch `feat/core-net-proxy` off `main` to start M1. |
 | 2026-12-28 | M1 | Implemented `net::NetClient` (`rustls-tls` + SOCKS5/HTTP/HTTPS/System/Direct proxy, atomic hot reload, exponential backoff retries, `CancellationToken`, connectivity probe) wired into `LyricsEngine` on `feat/core-net-proxy`; 12 tests passing. | Branch `feat/core-storage-dual-db` off `main` to implement dual-DB SQLite storage (`cache.db` + `userdata.db`). |
 | 2026-12-28 | M1 | Completed `storage::StorageManager` (`cache.db` with Android Clear Cache self-healing + `userdata.db` + `StorageStats` + granular `clear_cache`) wired into `LyricsEngine` on `feat/core-storage-dual-db`; all 15 tests passing and merged to `main`. | Branch `feat/core-lyrics-lrclib` off `main` to start M2 (metadata normalizer, LRC parser, LRCLIB waterfall). |
+| 2026-12-28 | M2 | Completed `lyrics` module (metadata normalizer & SHA-256 fingerprint, full LRC/word-level/dual-language/plain parser, `LrclibProvider` exact+fuzzy scorer, L0→L1→L2 `LyricsService` waterfall, manual `.lrc` import & candidate search) wired into `LyricsEngine` on `feat/core-lyrics-lrclib`; all 24 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3 (track-change debouncing, monotonic clock interpolation, binary-search active line & persistent per-track offsets). |
