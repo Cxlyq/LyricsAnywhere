@@ -137,29 +137,32 @@ media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
 ---
 
 ### Module 8: `translator` (Third-Party Translation Adapters)
-- **Responsibility**: Whole-song contextual batch translation abstracting both traditional MT APIs and LLM batch translation.
+- **Responsibility**: Whole-song contextual batch translation abstracting both traditional MT APIs and LLM batch translation. `LlmBatchTranslator` owns its own prompts and delegates raw wire transport to `llm::LlmProvider`.
 - **Provider Trait**:
   ```rust
   #[async_trait]
   pub trait TranslationProvider: Send + Sync {
       fn id(&self) -> &str;
-      async fn translate_batch(&self, req: &TranslateRequest, cancel: CancellationToken) -> CoreResult<TranslationResult>;
+      async fn translate_batch(&self, req: &TranslateRequest, include_ruby_refinement: bool, cancel: &CancellationToken) -> CoreResult<TranslationResult>;
   }
   ```
-- **Planned Adapters**: `LlmBatchTranslator` (line-indexed JSON + line-count validation + optional Ateji ruby overrides), `AzureTranslator`, `GoogleTranslator`, `DeepLTranslator`, `CustomHttpTranslator`.
-- **Inputs/Outputs**: `TranslateRequest` → `TranslationResult` (cached in `cache.db`).
+- **Implemented Adapters**: `LlmBatchTranslator` (line-indexed JSON + alignment validation + optional Ateji `ruby_overrides` driven by `CoreConfig.annotator.enable_llm_refinement`), `AzureTranslator`, `GoogleTranslator`, `DeepLTranslator`, `CustomHttpTranslator`, plus standalone `refine_ateji_with_llm` (Kanji lines only).
+- **Inputs/Outputs**: `TranslateRequest` → `TranslationResult` (cached in `cache.db`; automatically triggers `apply_llm_ruby_overrides` via `LyricsEngine` when `enable_llm_refinement == true`).
 
 ---
 
-### Module 9: `llm` (LLM Protocol Adapters & Line Explainer)
-- **Responsibility**: Encapsulates mainstream LLM protocols (`OpenAiCompatible`, `GeminiNative`, `Anthropic`) and provides contextual streaming grammar/vocabulary explanations for user-selected lyric lines.
+### Module 9: `llm` (Pure-Protocol LLM Adapters & On-Demand Line Explainer)
+- **Strict Layering**:
+  - `llm::provider` (`LlmProvider`): **Pure protocol transport** (`OpenAiCompatible`, `GeminiNative`, `Anthropic` with incremental SSE streaming via `NetClient`). Contains zero lyrics or translation prompts.
+  - `llm::explainer` (`LyricExplainer`): **Strictly on-demand** single-line grammar & vocabulary breakdown triggered only when the user selects a lyric line (`ExplainLineRequest`), caching results in `cache.db` with graceful Markdown fallback.
 - **Provider Trait**:
   ```rust
   #[async_trait]
   pub trait LlmProvider: Send + Sync {
       fn profile_id(&self) -> &str;
-      async fn complete_text(&self, system_prompt: &str, user_prompt: &str, cancel: CancellationToken) -> CoreResult<String>;
-      async fn stream_text(&self, system_prompt: &str, user_prompt: &str, on_chunk: Box<dyn Fn(String) + Send + Sync>, cancel: CancellationToken) -> CoreResult<String>;
+      fn model(&self) -> &str;
+      async fn complete_text(&self, req: &LlmCompletionRequest, cancel: &CancellationToken) -> CoreResult<String>;
+      async fn stream_text(&self, req: &LlmCompletionRequest, on_chunk: StreamChunkCallback, cancel: &CancellationToken) -> CoreResult<String>;
   }
   ```
 - **Inputs/Outputs**: `LlmProfile` + `ExplainLineRequest` (with `prev_lines`/`next_lines` context) → `CoreEvent::ExplainStreamChunk` stream + cached `LineExplanation`.

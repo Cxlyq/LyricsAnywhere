@@ -6,10 +6,11 @@ use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
     AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetState, CacheScope,
-    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest, LineExplanation,
-    LineRubyOverride, LlmProfile, LyricDocument, LyricsQuery, LyricsSearchCandidate,
-    ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle, StorageStats, SyncSnapshot,
-    TrackIdentity,
+    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest, IndexedText,
+    LineExplanation, LineRubyOverride, LlmProfile, LyricDocument, LyricsQuery,
+    LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle,
+    StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest, TranslationResult,
+    TranslatorConfig,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,7 @@ use crate::lyrics::{LyricProvider, LyricsService};
 use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
 use crate::storage::StorageManager;
+use crate::translator::{build_translator, refine_ateji_with_llm, TranslationService};
 
 /// Callback interface implemented by platform shells to receive asynchronous [`CoreEvent`]s.
 ///
@@ -40,6 +42,7 @@ pub struct LyricsEngine {
     assets: AssetManager,
     ja_annotator: JapaneseAnnotator,
     explainer: LyricExplainer,
+    translator: TranslationService,
     lyrics: LyricsService,
     media_sync: MediaSyncEngine,
     listener: Arc<dyn CoreEventListener>,
@@ -68,6 +71,7 @@ impl LyricsEngine {
         let assets = AssetManager::new(config.storage.clone(), net.clone(), listener.clone());
         let ja_annotator = JapaneseAnnotator::new();
         let explainer = LyricExplainer::new(storage.clone(), listener.clone());
+        let translator = TranslationService::new(storage.clone());
         let lyrics = LyricsService::new(storage.clone(), net.clone());
         let media_sync = MediaSyncEngine::with_clock(clock, debounce_ms);
         Ok(Self {
@@ -77,6 +81,7 @@ impl LyricsEngine {
             assets,
             ja_annotator,
             explainer,
+            translator,
             lyrics,
             media_sync,
             listener,
@@ -244,6 +249,94 @@ impl LyricsEngine {
         guard.llm_profiles = profiles;
         guard.default_llm_profile_id = default_profile_id;
         Ok(())
+    }
+
+    /// Updates the active third-party translation provider configuration at runtime.
+    pub fn update_active_translator(
+        &self,
+        translator: Option<TranslatorConfig>,
+        target_lang: Option<String>,
+    ) -> CoreResult<()> {
+        let mut guard = self
+            .config
+            .write()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
+        guard.active_translator = translator;
+        if let Some(lang) = target_lang.filter(|l| !l.trim().is_empty()) {
+            guard.target_lang = lang;
+        }
+        Ok(())
+    }
+
+    /// Translates `doc` as a cohesive whole-song batch using the configured translator,
+    /// emits [`CoreEvent::TranslationReady`], and automatically triggers M4 Ateji ruby fusion
+    /// when `config.annotator.enable_llm_refinement` is enabled and `ruby_overrides` are returned.
+    pub async fn translate_lyrics(
+        &self,
+        doc: &LyricDocument,
+        track: &TrackIdentity,
+        cancel: &CancellationToken,
+    ) -> CoreResult<TranslationResult> {
+        let cfg = self.config()?;
+        let translator_cfg = cfg.active_translator.as_ref().ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::InvalidConfig,
+                "No active translation provider configured",
+            )
+        })?;
+
+        let provider = build_translator(translator_cfg, &cfg.llm_profiles, self.net.clone())?;
+        let req = TranslateRequest {
+            lyric_doc_id: doc.id.clone(),
+            track: track.clone(),
+            lines: doc
+                .lines
+                .iter()
+                .map(|l| IndexedText {
+                    index: l.index,
+                    text: l.text.clone(),
+                })
+                .collect(),
+            source_lang: doc.language_hint.clone(),
+            target_lang: cfg.target_lang.clone(),
+        };
+
+        // Single Source of Truth: `config.annotator.enable_llm_refinement` controls Ateji refinement.
+        let include_ruby = cfg.annotator.enable_llm_refinement;
+        let result = self
+            .translator
+            .translate(&req, provider.as_ref(), include_ruby, cancel)
+            .await?;
+
+        self.emit(CoreEvent::TranslationReady(result.clone()));
+
+        if include_ruby {
+            if let Some(ref overrides) = result.ruby_overrides {
+                if !overrides.is_empty() {
+                    let _ = self.apply_llm_ruby_overrides(doc, overrides);
+                }
+            }
+        }
+
+        Ok(result)
+    }
+
+    /// Runs a lightweight standalone LLM Ateji refinement pass (sending only Kanji lines)
+    /// for users who use traditional MT (Azure/Google/DeepL) or no translator while enabling
+    /// `config.annotator.enable_llm_refinement`.
+    pub async fn refine_japanese_annotations(
+        &self,
+        doc: &LyricDocument,
+        cancel: &CancellationToken,
+    ) -> CoreResult<AnnotationResult> {
+        let cfg = self.config()?;
+        if !cfg.annotator.enable_llm_refinement {
+            return self.annotate_lyrics(doc);
+        }
+
+        let llm = self.resolve_llm_provider(None)?;
+        let overrides = refine_ateji_with_llm(llm.as_ref(), doc, cancel).await?;
+        self.apply_llm_ruby_overrides(doc, &overrides)
     }
 
     /// Explains a user-selected lyric line on demand using the configured LLM profile,

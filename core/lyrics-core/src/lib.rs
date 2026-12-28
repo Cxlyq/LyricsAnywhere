@@ -30,3 +30,7 @@ pub use lyrics_types::{CoreConfig, CoreError, CoreEvent, CoreResult, CONTRACT_SC
 pub use media_sync::{Clock, MediaSyncEngine, MockClock, SyncStepOutcome, SystemClock};
 pub use net::NetClient;
 pub use storage::{CacheStore, StorageManager, TrackPreference, UserDataStore};
+pub use translator::{
+    build_translator, refine_ateji_with_llm, LlmBatchTranslator, TranslationProvider,
+    TranslationService,
+};

@@ -137,32 +137,35 @@ media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
 ---
 
 ### 模块 8：`translator`（第三方翻译适配模块）
-- **职责**：统一整曲上下文批量翻译接口，抽象传统机翻与 LLM 整曲翻译。
+- **职责**：统一整曲上下文批量翻译接口，抽象传统机翻与 LLM 整曲翻译。`LlmBatchTranslator` 自行构建整曲 Prompt 与行号校验，仅调用纯协议层 `llm::LlmProvider`。
 - **Trait 抽象**：
   ```rust
   #[async_trait]
   pub trait TranslationProvider: Send + Sync {
       fn id(&self) -> &str;
-      async fn translate_batch(&self, req: &TranslateRequest, cancel: CancellationToken) -> CoreResult<TranslationResult>;
+      async fn translate_batch(&self, req: &TranslateRequest, include_ruby_refinement: bool, cancel: &CancellationToken) -> CoreResult<TranslationResult>;
   }
   ```
-- **内置实现规划**：`LlmBatchTranslator`（复用 `llm` 模块，输出严格行号对齐 JSON + 可选当て字注音修正）、`AzureTranslator`、`GoogleTranslator`、`DeepLTranslator`、`CustomHttpTranslator`。
-- **输入/输出**：`TranslateRequest` → `TranslationResult`（自动写入 `cache.db`）。
+- **已实现适配器**：`LlmBatchTranslator`（行号对齐 JSON + 缺失兜底 + 随 `CoreConfig.annotator.enable_llm_refinement` 顺带返回当て字 `ruby_overrides`）、`AzureTranslator`、`GoogleTranslator`、`DeepLTranslator`、`CustomHttpTranslator`，以及独立轻量 `refine_ateji_with_llm`（仅发含汉字行）。
+- **输入/输出**：`TranslateRequest` → `TranslationResult`（自动写入 `cache.db`；若开启 `enable_llm_refinement` 且返回了 `ruby_overrides`，由 `LyricsEngine` 自动接力调用 `apply_llm_ruby_overrides` 完成 M4 守恒融合）。
 
 ---
 
-### 模块 9：`llm`（大模型接入与单句精讲模块）
-- **职责**：封装主流大模型协议（`OpenAiCompatible`、`GeminiNative`、`Anthropic`），提供单句歌词上下文语法/词汇精讲与流式输出。
+### 模块 9：`llm`（纯协议大模型通道与按需单句精讲模块）
+- **严格分层**：
+  - `llm::provider`（`LlmProvider`）：**纯协议传输层**（OpenAI 兼容 / Gemini 原生 / Anthropic + 增量 SSE 流式拆包，统一走 `NetClient` 全局代理），不含任何歌词或翻译业务 Prompt。
+  - `llm::explainer`（`LyricExplainer`）：**严格按需触发**的单句语法/词汇精讲服务，仅用户点击歌词行发起 `ExplainLineRequest` 时调用，结果缓存于 `cache.db` 并支持 Markdown 容错降级。
 - **Trait 抽象**：
   ```rust
   #[async_trait]
   pub trait LlmProvider: Send + Sync {
       fn profile_id(&self) -> &str;
-      async fn complete_text(&self, system_prompt: &str, user_prompt: &str, cancel: CancellationToken) -> CoreResult<String>;
-      async fn stream_text(&self, system_prompt: &str, user_prompt: &str, on_chunk: Box<dyn Fn(String) + Send + Sync>, cancel: CancellationToken) -> CoreResult<String>;
+      fn model(&self) -> &str;
+      async fn complete_text(&self, req: &LlmCompletionRequest, cancel: &CancellationToken) -> CoreResult<String>;
+      async fn stream_text(&self, req: &LlmCompletionRequest, on_chunk: StreamChunkCallback, cancel: &CancellationToken) -> CoreResult<String>;
   }
   ```
-- **输入/输出**：`LlmProfile` + `ExplainLineRequest`（含 `prev_lines`/`next_lines` 上下文）→ 流式事件 `CoreEvent::ExplainStreamChunk` + 最终 `LineExplanation`（缓存于 `cache.db`）。
+- **输入/输出**：`LlmProfile` + `ExplainLineRequest`（含 `prev_lines`/`next_lines` 上下文）→ 流式事件 `CoreEvent::ExplainStreamChunk` + 缓存的 `LineExplanation`。
 
 ---
 
