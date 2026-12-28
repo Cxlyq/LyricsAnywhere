@@ -4,11 +4,13 @@ use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
     CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, LyricDocument,
-    LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats, TrackIdentity,
+    LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig,
+    StorageStats, SyncSnapshot, TrackIdentity,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::lyrics::{LyricProvider, LyricsService};
+use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
 use crate::storage::StorageManager;
 
@@ -27,6 +29,7 @@ pub struct LyricsEngine {
     net: NetClient,
     storage: Arc<StorageManager>,
     lyrics: LyricsService,
+    media_sync: MediaSyncEngine,
     listener: Arc<dyn CoreEventListener>,
 }
 
@@ -36,11 +39,34 @@ impl LyricsEngine {
         let storage = Arc::new(StorageManager::open(config.storage.clone())?);
         let net = NetClient::new(config.network.clone())?;
         let lyrics = LyricsService::new(storage.clone(), net.clone());
+        let media_sync = MediaSyncEngine::new();
         Ok(Self {
             config: RwLock::new(config),
             net,
             storage,
             lyrics,
+            media_sync,
+            listener,
+        })
+    }
+
+    /// Initializes a [`LyricsEngine`] with a custom [`Clock`] and debounce window (for tests/CLI).
+    pub fn with_clock(
+        config: CoreConfig,
+        listener: Arc<dyn CoreEventListener>,
+        clock: Arc<dyn Clock>,
+        debounce_ms: u64,
+    ) -> CoreResult<Self> {
+        let storage = Arc::new(StorageManager::open(config.storage.clone())?);
+        let net = NetClient::new(config.network.clone())?;
+        let lyrics = LyricsService::new(storage.clone(), net.clone());
+        let media_sync = MediaSyncEngine::with_clock(clock, debounce_ms);
+        Ok(Self {
+            config: RwLock::new(config),
+            net,
+            storage,
+            lyrics,
+            media_sync,
             listener,
         })
     }
@@ -69,18 +95,66 @@ impl LyricsEngine {
         &self.lyrics
     }
 
+    /// Returns a reference to the timeline [`MediaSyncEngine`].
+    pub fn media_sync(&self) -> &MediaSyncEngine {
+        &self.media_sync
+    }
+
+    /// Pushes a host media playback snapshot into the sync engine.
+    ///
+    /// Automatically restores persisted per-track timing offsets from `userdata.db` whenever
+    /// a track change stabilizes, and emits [`CoreEvent::TrackChanged`] / [`CoreEvent::SyncTick`].
+    pub fn update_media_state(
+        &self,
+        input: MediaPlaybackInput,
+    ) -> CoreResult<Option<SyncSnapshot>> {
+        let outcome = self.media_sync.update_media_state(input)?;
+        self.handle_sync_outcome(outcome)
+    }
+
+    /// Advances timeline interpolation using the configured clock and emits sync events.
+    pub fn tick_sync(&self) -> CoreResult<Option<SyncSnapshot>> {
+        let outcome = self.media_sync.tick()?;
+        self.handle_sync_outcome(outcome)
+    }
+
+    /// Adjusts the active track's timing offset by `delta_ms` and persists it in `userdata.db`.
+    pub fn adjust_offset(&self, delta_ms: i64) -> CoreResult<i64> {
+        let (new_offset, snapshot) = self.media_sync.adjust_offset(delta_ms)?;
+        if let Some(fp) = self.media_sync.active_track_fingerprint()? {
+            self.storage.userdata().set_track_offset(&fp, new_offset)?;
+        }
+        if let Some(snap) = snapshot {
+            self.emit(CoreEvent::SyncTick(snap));
+        }
+        Ok(new_offset)
+    }
+
+    /// Sets the active track's timing offset to `offset_ms` and persists it in `userdata.db`.
+    pub fn set_offset(&self, offset_ms: i64) -> CoreResult<i64> {
+        let snapshot = self.media_sync.set_offset(offset_ms)?;
+        if let Some(fp) = self.media_sync.active_track_fingerprint()? {
+            self.storage.userdata().set_track_offset(&fp, offset_ms)?;
+        }
+        if let Some(snap) = snapshot {
+            self.emit(CoreEvent::SyncTick(snap));
+        }
+        Ok(offset_ms)
+    }
+
     /// Registers an additional L2 [`LyricProvider`] into the waterfall pipeline.
     pub fn register_lyric_provider(&self, provider: Arc<dyn LyricProvider>) -> CoreResult<()> {
         self.lyrics.register_provider(provider)
     }
 
-    /// Fetches lyrics across the L0 -> L1 -> L2 waterfall and emits [`CoreEvent::LyricsLoaded`].
+    /// Fetches lyrics across the L0 -> L1 -> L2 waterfall, binds them if active, and emits [`CoreEvent::LyricsLoaded`].
     pub async fn fetch_lyrics(
         &self,
         query: &LyricsQuery,
         cancel: &CancellationToken,
     ) -> CoreResult<LyricDocument> {
         let doc = self.lyrics.fetch_lyrics(query, cancel).await?;
+        let _ = self.media_sync.set_active_lyrics(doc.clone());
         self.emit(CoreEvent::LyricsLoaded(doc.clone()));
         Ok(doc)
     }
@@ -94,7 +168,7 @@ impl LyricsEngine {
         self.lyrics.search_manual(query, cancel).await
     }
 
-    /// Selects a candidate from manual search, caches it, and emits [`CoreEvent::LyricsLoaded`].
+    /// Selects a candidate from manual search, caches it, binds it if active, and emits [`CoreEvent::LyricsLoaded`].
     pub async fn select_lyrics_candidate(
         &self,
         track: &TrackIdentity,
@@ -106,6 +180,7 @@ impl LyricsEngine {
             .lyrics
             .select_candidate(track, provider_id, candidate_id, cancel)
             .await?;
+        let _ = self.media_sync.set_active_lyrics(doc.clone());
         self.emit(CoreEvent::LyricsLoaded(doc.clone()));
         Ok(doc)
     }
@@ -117,6 +192,7 @@ impl LyricsEngine {
         raw_lrc: &str,
     ) -> CoreResult<LyricDocument> {
         let doc = self.lyrics.import_manual_lrc(track, raw_lrc)?;
+        let _ = self.media_sync.set_active_lyrics(doc.clone());
         self.emit(CoreEvent::LyricsLoaded(doc.clone()));
         Ok(doc)
     }
@@ -155,7 +231,39 @@ impl LyricsEngine {
     pub fn emit(&self, event: CoreEvent) {
         self.listener.on_event(event);
     }
+
+    fn handle_sync_outcome(&self, outcome: SyncStepOutcome) -> CoreResult<Option<SyncSnapshot>> {
+        let mut snapshot = outcome.snapshot;
+
+        if let Some(transition) = outcome.track_changed {
+            // Restore persisted per-track timing offset from userdata.db.
+            let persisted_offset = self
+                .storage
+                .userdata()
+                .get_track_preference(&transition.track_fingerprint)?
+                .map(|pref| pref.offset_ms)
+                .unwrap_or(0);
+
+            if persisted_offset != 0 {
+                snapshot = self.media_sync.set_offset(persisted_offset)?;
+            }
+
+            self.emit(CoreEvent::TrackChanged {
+                track_fingerprint: transition.track_fingerprint,
+                track: transition.track,
+            });
+        }
+
+        if let Some(ref snap) = snapshot {
+            self.emit(CoreEvent::SyncTick(snap.clone()));
+        }
+
+        Ok(snapshot)
+    }
 }
+
+/// Default track-change debounce duration re-exported for platform shells.
+pub const ENGINE_DEFAULT_DEBOUNCE_MS: u64 = DEFAULT_TRACK_DEBOUNCE_MS;
 
 #[cfg(test)]
 mod tests {
@@ -243,5 +351,64 @@ mod tests {
 
         let events = listener.events.lock().expect("lock recorded events");
         assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn engine_persists_and_restores_per_track_offset_across_restarts() {
+        use crate::media_sync::MockClock;
+        use lyrics_types::PlaybackStatus;
+
+        let dir = tempdir().expect("create tempdir");
+        let track = TrackIdentity {
+            title: "夜に駆ける".to_string(),
+            artist: "YOASOBI".to_string(),
+            album: None,
+            duration_ms: Some(261_000),
+            source_app: "spotify".to_string(),
+        };
+
+        // Session 1: play track, import lyrics, adjust offset to -300ms.
+        {
+            let clock = Arc::new(MockClock::new(100_000));
+            let listener = Arc::new(RecordingListener::new());
+            let engine = LyricsEngine::with_clock(sample_config(dir.path()), listener, clock, 0)
+                .expect("init session 1");
+
+            engine
+                .update_media_state(MediaPlaybackInput {
+                    track: Some(track.clone()),
+                    status: PlaybackStatus::Playing,
+                    position_ms: 10_000,
+                    playback_rate: 1.0,
+                    captured_at_ms: 100_000,
+                })
+                .expect("update state");
+            engine
+                .import_manual_lyrics(&track, "[00:09.50]Line A\n[00:15.00]Line B")
+                .expect("import lyrics");
+            assert_eq!(engine.adjust_offset(-300).expect("adjust offset"), -300);
+        }
+
+        // Session 2 (fresh engine instance): playing same track automatically restores -300ms offset!
+        {
+            let clock = Arc::new(MockClock::new(200_000));
+            let listener = Arc::new(RecordingListener::new());
+            let engine = LyricsEngine::with_clock(sample_config(dir.path()), listener, clock, 0)
+                .expect("init session 2");
+
+            let snap = engine
+                .update_media_state(MediaPlaybackInput {
+                    track: Some(track),
+                    status: PlaybackStatus::Playing,
+                    position_ms: 10_000,
+                    playback_rate: 1.0,
+                    captured_at_ms: 200_000,
+                })
+                .expect("update state")
+                .expect("snapshot");
+
+            assert_eq!(snap.applied_offset_ms, -300);
+            assert_eq!(snap.current_position_ms, 9_700);
+        }
     }
 }

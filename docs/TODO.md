@@ -2,7 +2,7 @@
 
 > Language: **English** | [简体中文](TODO.zh-CN.md)
 > **Last Updated**: 2026-12-28
-> **Active Milestone**: `M3: Media Playback Ingestion & Timeline Sync (media_sync)` *(ready to start; M0–M2 completed)*
+> **Active Milestone**: `M4: Large Asset Lifecycle (assets) & Japanese Annotator (ja_annotator)` *(ready to start; M0–M3 completed)*
 > **Active Branch**: `main`
 > **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
@@ -50,11 +50,11 @@
 - [x] Implement `LrclibProvider` (exact match + fuzzy search fallback) and L0→L1→L2 waterfall pipeline
 - [x] Support manual `.lrc` import and manual keyword candidate search
 
-### M3: Media Playback Ingestion & Timeline Sync (`media_sync`)
-- [ ] Branch `feat/core-media-sync`: implement track-change debouncing, monotonic clock interpolation, playback rate / pause / seek calibration
-- [ ] Implement binary search for active lyric line and normalized intra-line progress
-- [ ] Integrate `UserDataStore` for persistent per-track `offset_ms` adjustments
-- [ ] Add deterministic Mock Clock unit tests verifying sync accuracy `< 20ms`
+### M3: Media Playback Ingestion & Timeline Sync (`media_sync`) (Completed)
+- [x] Branch `feat/core-media-sync`: implement track-change debouncing, monotonic clock interpolation, playback rate / pause / seek calibration
+- [x] Implement binary search for active lyric line and normalized intra-line progress
+- [x] Integrate `UserDataStore` for persistent per-track `offset_ms` adjustments
+- [x] Add deterministic Mock Clock unit tests verifying sync accuracy `< 20ms`
 
 ### M4: Large Asset Lifecycle (`assets`) & Japanese Annotator (`ja_annotator`)
 - [ ] Branch `feat/core-assets-manager`: implement asset registry, proxy-aware resumable download (progress events + cancellation), SHA-256 verification, atomic install, and local file import
@@ -102,4 +102,5 @@
 | 2026-12-28 | M1 | Implemented `net::NetClient` (`rustls-tls` + SOCKS5/HTTP/HTTPS/System/Direct proxy, atomic hot reload, exponential backoff retries, `CancellationToken`, connectivity probe) wired into `LyricsEngine` on `feat/core-net-proxy`; 12 tests passing. | Branch `feat/core-storage-dual-db` off `main` to implement dual-DB SQLite storage (`cache.db` + `userdata.db`). |
 | 2026-12-28 | M1 | Completed `storage::StorageManager` (`cache.db` with Android Clear Cache self-healing + `userdata.db` + `StorageStats` + granular `clear_cache`) wired into `LyricsEngine` on `feat/core-storage-dual-db`; all 15 tests passing and merged to `main`. | Branch `feat/core-lyrics-lrclib` off `main` to start M2 (metadata normalizer, LRC parser, LRCLIB waterfall). |
 | 2026-12-28 | M2 | Completed `lyrics` module (metadata normalizer & SHA-256 fingerprint, full LRC/word-level/dual-language/plain parser, `LrclibProvider` exact+fuzzy scorer, L0→L1→L2 `LyricsService` waterfall, manual `.lrc` import & candidate search) wired into `LyricsEngine` on `feat/core-lyrics-lrclib`; all 24 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3 (track-change debouncing, monotonic clock interpolation, binary-search active line & persistent per-track offsets). |
+| 2026-12-28 | M3 | Completed `media_sync` (`Clock`/`SystemClock`/`MockClock`, track-change debouncing, stale-anchor guard, rate/pause/seek interpolation, binary-search active line + instrumental gap detection, and `UserDataStore` persistent per-track `offset_ms`) wired into `LyricsEngine` on `feat/core-media-sync`; all 29 tests passing and merged to `main`. | Branch `feat/core-assets-manager` off `main` to start M4 (`assets` lifecycle + `ja_annotator` Vibrato/UniDic). |
 | 2026-12-28 | M2 | Fixed inline enhanced-LRC parsing in `lrc_parser` so literal/unclosed `<` characters (e.g. `<3`, `<music>`) no longer swallow subsequent `<mm:ss.xx>` word timestamps or fragment same-timestamp `WordTiming` spans (`fix/core-lrc-inline-angle-bracket`); added regression unit test, all 25 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3. |
