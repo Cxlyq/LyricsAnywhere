@@ -122,12 +122,17 @@ media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
 ---
 
 ### 模块 7：`ja_annotator`（日语形态素解析与注音模块）
-- **职责**：离线分词生成汉字振假名（Ruby）与平文式罗马音；支持热加载/热卸载词典释放内存；支持合入 LLM 当て字精校。
+- **职责**：基于 Vibrato（支持 `.dic` 与 Zstandard 压缩 `.dic.zst` 的 IPADIC/UniDic 词典）离线分词生成汉字精准对齐振假名（`RubySegment`）与 Hepburn/Kunrei 罗马音；支持热加载/热卸载、内存压力释放与三层优先级当て字精校融合。
+- **优先级与融合规则（已冻结）**：
+  1. 严格优先级：`UserEdited > LlmRefined > Offline`。
+  2. 两阶段渐进渲染：`Offline` 离线底座毫秒级秒出，异步到来的 `LlmRefined` 仅按差异行局部覆盖。
+  3. 安全守恒校验：严格校验 `concat(segments[].surface) == original_line.text`（防 LLM 改字/漏字幻觉，不通过则丢弃该行补丁并回退 `Offline`），并由 Core 按当前 `RomajiStyle` 统一重算罗马音。
+  4. **前端唯一总开关**：`CoreConfig.annotator.enable_llm_refinement` 为暴露给设置页的唯一权威开关（支持 `update_annotator_config` 热切换）。`cache.db` 将离线底座与 LLM 精校结果分键缓存，开关来回切换即时生效且零重复计算。
 - **生命周期接口**：
-  - `load_dictionary(dict_path: &Path) -> CoreResult<()>`
-  - `unload_dictionary()`（释放 `Arc<RwLock<Option<...>>>` 内部分词器对象，立即归还内存与文件句柄）
+  - `load_from_file(asset_id, dict_path: &Path) -> CoreResult<()>`
+  - `unload() -> CoreResult<Option<String>>`（立即释放内部分词器归还内存与文件句柄）
   - `is_loaded() -> bool`
-- **输入/输出**：`&[LyricLine]`、`RomajiStyle`、可选 `Vec<LineRubyOverride>` → `AnnotationResult`（词典未安装或已卸载时返回 `AnnotationStatus::DictionaryNotReady`，无损降级）。
+- **输入/输出**：`&LyricDocument`、`RomajiStyle`、可选 `&[LineRubyOverride]` → `AnnotationResult`（词典未安装或已卸载时返回 `AnnotationStatus::DictionaryNotReady` 无损降级；非日文歌返回 `AnnotationStatus::NotApplicable`）。
 
 ---
 

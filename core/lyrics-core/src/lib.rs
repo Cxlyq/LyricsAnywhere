@@ -19,6 +19,9 @@ pub mod translator;
 
 pub use assets::{AssetManager, AssetManifestEntry, ASSET_ID_JA_IPADIC, ASSET_ID_JA_UNIDIC};
 pub use facade::{CoreEventListener, LyricsEngine};
+pub use ja_annotator::{
+    JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION, OFFLINE_ANNOTATOR_VERSION,
+};
 pub use lyrics::{LyricProvider, LyricsService};
 pub use lyrics_types::{CoreConfig, CoreError, CoreEvent, CoreResult, CONTRACT_SCHEMA_VERSION};
 pub use media_sync::{Clock, MediaSyncEngine, MockClock, SyncStepOutcome, SystemClock};

@@ -122,12 +122,17 @@ media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
 ---
 
 ### Module 7: `ja_annotator` (Japanese Morphological Analysis & Ruby Alignment)
-- **Responsibility**: Offline morphological tokenization producing Kanji-aligned Furigana (`RubySegment`) and Hepburn Romaji; supports hot dictionary load/unload and LLM Ateji overrides.
+- **Responsibility**: Offline morphological tokenization (Vibrato + IPADIC/UniDic, `.dic` and `.dic.zst`) producing Kanji-aligned Furigana (`RubySegment`) and Hepburn/Kunrei Romaji; supports hot dictionary load/unload, memory-pressure release, and three-tier Ateji override merging.
+- **Priority & Merge Rule (Frozen)**:
+  1. Strict priority hierarchy: `UserEdited > LlmRefined > Offline`.
+  2. Progressive two-stage flow: `Offline` renders instantaneously (zero latency), while `LlmRefined` overlays only differing Ateji lines asynchronously.
+  3. Safety checks: strict surface conservation (`concat(segments[].surface) == original_line.text`, discarding hallucinated patches safely) and uniform Core-side Romaji recomputation.
+  4. **Single Frontend Switch**: `CoreConfig.annotator.enable_llm_refinement` is the sole authoritative switch exposed to UI settings (hot-updatable via `update_annotator_config`). Offline baselines and LLM-refined overlays are cached under separate keys in `cache.db`, allowing instant toggling without re-tokenization or extra network calls.
 - **Lifecycle Interface**:
-  - `load_dictionary(dict_path: &Path) -> CoreResult<()>`
-  - `unload_dictionary()` (drops internal `Arc<RwLock<Option<...>>>` tokenizer to reclaim RAM and file handles)
+  - `load_from_file(asset_id, dict_path: &Path) -> CoreResult<()>`
+  - `unload() -> CoreResult<Option<String>>` (drops internal tokenizer to reclaim RAM and file handles)
   - `is_loaded() -> bool`
-- **Inputs/Outputs**: `&[LyricLine]`, `RomajiStyle`, optional `Vec<LineRubyOverride>` → `AnnotationResult` (gracefully degrades to `AnnotationStatus::DictionaryNotReady` when unloaded).
+- **Inputs/Outputs**: `&LyricDocument`, `RomajiStyle`, optional `&[LineRubyOverride]` → `AnnotationResult` (gracefully degrades to `AnnotationStatus::DictionaryNotReady` when unloaded, or `AnnotationStatus::NotApplicable` on non-Japanese tracks).
 
 ---
 
