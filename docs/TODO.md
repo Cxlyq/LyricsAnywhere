@@ -39,7 +39,7 @@
 - [x] Adopt official GNU GPLv3 (`GPL-3.0-only`) `LICENSE` and enable remote branch retention for traceability
 
 ### M1: Unified Network Proxy (`net`) & Dual-DB Storage (`storage`)
-- [ ] Branch `feat/core-net-proxy`: implement `NetClient` (`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` proxy, timeouts, retries, hot reload, connectivity probe)
+- [x] Branch `feat/core-net-proxy`: implement `NetClient` (`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` proxy, timeouts, retries, hot reload, connectivity probe)
 - [ ] Branch `feat/core-storage-dual-db`: implement `CacheStore` (`cache.db`) and `UserDataStore` (`userdata.db`) with versioned SQLite schema migrations
 - [ ] Implement `StorageStats` calculation and `clear_cache(CacheScope)`
 - [ ] Resilience test: physically delete `cache.db` (simulating Android "Clear Cache") and verify automatic rebuild with zero impact on `userdata.db`
@@ -99,3 +99,4 @@
 | :--- | :--- | :--- | :--- |
 | 2026-12-28 | M0 | Finalized architecture, provisioned Conda `lyrics-anywhere` (Rust 1.100.1), created Cargo Workspace, `lyrics-types` v1 contracts, CI workflow, and synchronized English/Chinese docs; all checks (`fmt`/`clippy`/`test`) green and pushed to GitHub `main`. | Branch `feat/core-net-proxy` off `main` to start M1 (`net` proxy layer + `storage` dual SQLite DBs). |
 | 2026-12-28 | M0 | Adopted official GNU GPLv3 (`GPL-3.0-only`) `LICENSE`, updated `Cargo.toml` and bilingual docs, and switched Git workflow to retain pushed task branches on GitHub via `--no-ff` merges (`chore/repo-license-and-git-policy`). | Branch `feat/core-net-proxy` off `main` to start M1. |
+| 2026-12-28 | M1 | Implemented `net::NetClient` (`rustls-tls` + SOCKS5/HTTP/HTTPS/System/Direct proxy, atomic hot reload, exponential backoff retries, `CancellationToken`, connectivity probe) wired into `LyricsEngine` on `feat/core-net-proxy`; 12 tests passing. | Branch `feat/core-storage-dual-db` off `main` to implement dual-DB SQLite storage (`cache.db` + `userdata.db`). |
