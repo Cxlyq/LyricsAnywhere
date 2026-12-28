@@ -47,6 +47,9 @@
     !overlayStore.windowState.visible ||
       (ui.autoHideWhenPaused && status !== "playing"),
   );
+  let effectiveBgOpacity = $derived(
+    hovered && !locked ? Math.max(ui.backgroundOpacity, 0.56) : ui.backgroundOpacity,
+  );
 
   function handleLineClick(_line: LyricLine): void {
     if (locked) return;
@@ -56,66 +59,101 @@
 
 {#if ready && !shouldHide}
   <main
-    class={["overlay-shell", { "is-locked": locked }]}
-    style:background-color="rgba(15, 23, 42, {hovered && !locked ? Math.max(ui.backgroundOpacity, 0.62) : ui.backgroundOpacity})"
+    class={["overlay-shell", { "is-locked": locked, "is-hovered": hovered && !locked }]}
+    style:background-color="rgba(11, 14, 20, {effectiveBgOpacity})"
     onmouseenter={() => (hovered = true)}
     onmouseleave={() => (hovered = false)}
   >
     {#if !locked}
-      <header class="overlay-toolbar" data-tauri-drag-region>
+      <header
+        class={["floating-capsule", { visible: hovered || !playbackStore.activeLine }]}
+        data-tauri-drag-region
+      >
         <div class="track-pill" data-tauri-drag-region>
           <span class={["status-dot", { playing: status === "playing" }]}></span>
           {#if playbackStore.activeTrack}
-            <span class="track-label">
+            <span class="track-label" data-tauri-drag-region>
               {playbackStore.activeTrack.title} — {playbackStore.activeTrack.artist}
             </span>
           {:else}
-            <span class="track-label">{i18n.t("overlay.waitingMedia")}</span>
+            <span class="track-label" data-tauri-drag-region>
+              {i18n.t("overlay.waitingMedia")}
+            </span>
           {/if}
         </div>
 
-        <div class="toolbar-actions">
-          <button
-            type="button"
-            class="tool-btn"
-            title={i18n.t("overlay.earlierTitle")}
-            onclick={() => void bridge.adjustOffset(-200)}
-          >
-            -0.2s
-          </button>
-          <span class="offset-badge">
-            {i18n.t("lyrics.offsetMs", { ms: playbackStore.syncSnapshot?.appliedOffsetMs ?? 0 })}
-          </span>
-          <button
-            type="button"
-            class="tool-btn"
-            title={i18n.t("overlay.laterTitle")}
-            onclick={() => void bridge.adjustOffset(200)}
-          >
-            +0.2s
-          </button>
+        <div class="capsule-actions">
+          <div class="offset-segment">
+            <button
+              type="button"
+              class="seg-btn"
+              title={i18n.t("overlay.earlierTitle")}
+              onclick={() => void bridge.adjustOffset(-200)}
+            >
+              -0.2s
+            </button>
+            <span class="offset-value">
+              {i18n.t("lyrics.offsetMs", { ms: playbackStore.syncSnapshot?.appliedOffsetMs ?? 0 })}
+            </span>
+            <button
+              type="button"
+              class="seg-btn"
+              title={i18n.t("overlay.laterTitle")}
+              onclick={() => void bridge.adjustOffset(200)}
+            >
+              +0.2s
+            </button>
+          </div>
+
           {#if overlayStore.capabilities.supportsClickThrough}
             <button
               type="button"
-              class="tool-btn"
+              class="capsule-btn"
               title={i18n.t("overlay.lockTitle", { hotkey: ui.unlockHotkey })}
               onclick={() => void bridge.setOverlayLocked(true)}
             >
-              {i18n.t("overlay.lock")}
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+                <rect
+                  x="3.2"
+                  y="7"
+                  width="9.6"
+                  height="6.5"
+                  rx="1.8"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+                <path
+                  d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <span>{i18n.t("overlay.lock")}</span>
             </button>
           {/if}
+
           <button
             type="button"
-            class="tool-btn"
+            class="capsule-btn accent"
             onclick={() => void bridge.openMainWindow("lyrics")}
           >
-            {i18n.t("overlay.settings")}
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.4" />
+              <path
+                d="M8 2.2v1.5m0 8.6v1.5M2.2 8h1.5m8.6 0h1.5M3.9 3.9l1.1 1.1m6 6 1.1 1.1m0-8.2-1.1 1.1m-6 6-1.1 1.1"
+                stroke="currentColor"
+                stroke-width="1.3"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span>{i18n.t("overlay.settings")}</span>
           </button>
         </div>
       </header>
     {/if}
 
-    <section class="lyrics-stage" aria-live="polite">
+    <section class="lyrics-stage" aria-live="polite" data-tauri-drag-region>
       {#if playbackStore.isLoadingLyrics}
         <p class="placeholder-text">{i18n.t("overlay.searchingLyrics")}</p>
       {:else if playbackStore.activeLine}
@@ -145,7 +183,7 @@
           </div>
         {/if}
       {:else if playbackStore.nextLine}
-        <p class="placeholder-text">♪ ♪ ♪</p>
+        <p class="placeholder-text music-note">♪ ♪ ♪</p>
         <div class="next-line-slot">
           <RubyLine
             line={playbackStore.nextLine}
@@ -165,13 +203,13 @@
     {#if bridge.isMock && bridge.mockControls}
       <footer class="mock-bar">
         <span>{i18n.t("overlay.mockMode")}</span>
-        <button type="button" class="tool-btn" onclick={() => bridge.mockControls?.togglePlayPause()}>
+        <button type="button" class="capsule-btn" onclick={() => bridge.mockControls?.togglePlayPause()}>
           {status === "playing" ? i18n.t("overlay.mockPause") : i18n.t("overlay.mockPlay")}
         </button>
-        <button type="button" class="tool-btn" onclick={() => bridge.mockControls?.nextTrack()}>
+        <button type="button" class="capsule-btn" onclick={() => bridge.mockControls?.nextTrack()}>
           {i18n.t("overlay.mockNext")}
         </button>
-        <button type="button" class="tool-btn" onclick={() => bridge.mockControls?.simulateRapidSkip()}>
+        <button type="button" class="capsule-btn" onclick={() => bridge.mockControls?.simulateRapidSkip()}>
           {i18n.t("overlay.mockRapidSkip")}
         </button>
       </footer>
@@ -181,29 +219,63 @@
 
 <style>
   .overlay-shell {
-    min-height: 100vh;
+    position: relative;
+    height: 100dvh;
     width: 100%;
-    box-sizing: border-box;
-    padding: 0.75rem 1.25rem;
-    border-radius: 14px;
+    padding: 0.85rem 1.25rem;
+    border-radius: var(--radius-lg, 16px);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 0.5rem;
-    transition: background-color 180ms ease;
+    justify-content: center;
+    gap: 0.45rem;
+    container-type: inline-size;
+    border: 1px solid transparent;
+    transition:
+      background-color 200ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      border-color 200ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .overlay-shell.is-hovered {
+    border-color: rgba(255, 255, 255, 0.14);
   }
 
   .overlay-shell.is-locked {
     pointer-events: none;
   }
 
-  .overlay-toolbar {
+  /* Floating frosted control capsule that fades cleanly on hover */
+  .floating-capsule {
+    position: absolute;
+    top: 0.55rem;
+    left: 0.75rem;
+    right: 0.75rem;
+    z-index: 10;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    font-size: 0.78rem;
-    color: rgba(241, 245, 249, 0.9);
+    gap: 0.6rem;
+    padding: 0.32rem 0.55rem;
+    border-radius: var(--radius-pill, 999px);
+    background: rgba(15, 23, 42, 0.76);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    font-size: 0.76rem;
+    color: rgba(241, 245, 249, 0.94);
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition:
+      opacity 180ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      transform 180ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  .floating-capsule.visible,
+  .floating-capsule:focus-within {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
   }
 
   .track-pill {
@@ -211,17 +283,20 @@
     align-items: center;
     gap: 0.45rem;
     min-width: 0;
+    padding-left: 0.2rem;
+    cursor: grab;
   }
 
   .track-label {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    font-weight: 500;
   }
 
   .status-dot {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 999px;
     background: #94a3b8;
     flex-shrink: 0;
@@ -229,47 +304,91 @@
 
   .status-dot.playing {
     background: #4ade80;
-    box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+    box-shadow: 0 0 8px rgba(74, 222, 128, 0.75);
   }
 
-  .toolbar-actions {
+  .capsule-actions {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     flex-shrink: 0;
   }
 
-  .tool-btn {
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    background: rgba(15, 23, 42, 0.55);
+  .offset-segment {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    padding: 0.1rem;
+  }
+
+  .seg-btn {
+    border: 0;
+    background: transparent;
     color: #f8fafc;
-    border-radius: 6px;
-    padding: 0.2rem 0.5rem;
-    font-size: 0.75rem;
+    border-radius: 999px;
+    padding: 0.18rem 0.45rem;
+    font-size: 0.72rem;
+    font-weight: 600;
     cursor: pointer;
+    transition: background-color 140ms ease;
   }
 
-  .tool-btn:hover {
-    background: rgba(79, 70, 229, 0.75);
+  .seg-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
   }
 
-  .offset-badge {
+  .offset-value {
     font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
     opacity: 0.85;
     padding: 0 0.25rem;
   }
 
+  .capsule-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    border-radius: 999px;
+    padding: 0.22rem 0.58rem;
+    font-size: 0.73rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease;
+  }
+
+  .capsule-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .capsule-btn.accent {
+    background: rgba(99, 102, 241, 0.36);
+    border-color: rgba(129, 140, 248, 0.55);
+  }
+
+  .capsule-btn.accent:hover {
+    background: rgba(99, 102, 241, 0.58);
+  }
+
   .lyrics-stage {
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     gap: 0.45rem;
+    padding-top: 0.35rem;
   }
 
   .progress-track {
-    width: min(460px, 78%);
+    width: min(440px, 72%);
     height: 3px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.16);
@@ -280,28 +399,46 @@
     height: 100%;
     width: var(--line-progress, 0%);
     background: linear-gradient(90deg, #818cf8, #38bdf8);
+    border-radius: 999px;
     transition: width 55ms linear;
   }
 
   .next-line-slot {
+    max-width: 100%;
     opacity: 0.72;
   }
 
   .placeholder-text {
     margin: 0;
-    color: rgba(226, 232, 240, 0.85);
-    font-size: 1rem;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+    color: rgba(226, 232, 240, 0.88);
+    font-size: 0.98rem;
+    font-weight: 500;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
+  }
+
+  .music-note {
+    letter-spacing: 0.25em;
+    opacity: 0.8;
   }
 
   .mock-bar {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     padding-top: 0.35rem;
     border-top: 1px dashed rgba(255, 255, 255, 0.2);
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     color: #cbd5e1;
+  }
+
+  @container (max-width: 520px) {
+    .track-label {
+      display: none;
+    }
+
+    .capsule-btn span {
+      display: none;
+    }
   }
 </style>

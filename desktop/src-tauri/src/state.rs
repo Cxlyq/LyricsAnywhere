@@ -76,6 +76,9 @@ pub struct DesktopUiSettings {
     /// Preferred UI language (`"system"`, `"zh-CN"`, `"ja"`, or `"en"`).
     #[serde(default = "default_ui_locale")]
     pub ui_locale: String,
+    /// Preferred color theme (`"system"`, `"light"`, or `"dark"`).
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String,
     /// Media session source app identifiers to ignore.
     #[serde(default)]
     pub ignored_media_apps: Vec<String>,
@@ -86,6 +89,10 @@ fn default_close_behavior() -> String {
 }
 
 fn default_ui_locale() -> String {
+    "system".to_string()
+}
+
+fn default_theme_mode() -> String {
     "system".to_string()
 }
 
@@ -109,6 +116,7 @@ impl Default for DesktopUiSettings {
             unlock_hotkey: "Ctrl+Alt+L".to_string(),
             close_behavior: default_close_behavior(),
             ui_locale: default_ui_locale(),
+            theme_mode: default_theme_mode(),
             ignored_media_apps: Vec::new(),
         }
     }
@@ -517,9 +525,11 @@ mod tests {
             .as_object_mut()
             .expect("object")
             .remove("closeBehavior");
+        value.as_object_mut().expect("object").remove("themeMode");
         let decoded: DesktopUiSettings =
             serde_json::from_value(value).expect("deserialize legacy ui settings");
         assert_eq!(decoded.close_behavior, "hideToTray");
         assert_eq!(decoded.ui_locale, "system");
+        assert_eq!(decoded.theme_mode, "system");
     }
 }

@@ -29,7 +29,8 @@ Before making any code changes, every contributor or agent session **must** read
 1. **[docs/PRD-and-standards.md](docs/PRD-and-standards.md)** ([简体中文](docs/PRD-and-standards.zh-CN.md)): Full software requirements, system architecture, platform strategy, coding standards, bilingual docs rule, and Git workflow.
 2. **[docs/core-contract.md](docs/core-contract.md)** ([简体中文](docs/core-contract.zh-CN.md)): Core module boundaries, FFI/IPC compatibility rules, and frozen v1 I/O contracts.
 3. **[docs/client-bridge-contract.md](docs/client-bridge-contract.md)** ([简体中文](docs/client-bridge-contract.zh-CN.md)): Cross-platform frontend/backend bridge contract, wire schemas, and playback/pause/track-switch sequence models (platform-specific specs under `docs/platforms/`, starting with [Windows 11](docs/platforms/windows.md)).
-4. **[docs/TODO.md](docs/TODO.md)** ([简体中文](docs/TODO.zh-CN.md)): Live milestone checklist, active tasks, and handoff log.
+4. **[docs/desktop-ui-guidelines.md](docs/desktop-ui-guidelines.md)** ([简体中文](docs/desktop-ui-guidelines.zh-CN.md)): Desktop visual design guidelines, semantic light/dark tokens, App Shell layout discipline, and responsive breakpoints.
+5. **[docs/TODO.md](docs/TODO.md)** ([简体中文](docs/TODO.zh-CN.md)): Live milestone checklist, active tasks, and handoff log.
 
 ---
 
