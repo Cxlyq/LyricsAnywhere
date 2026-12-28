@@ -9,3 +9,9 @@ rust-version.workspace = true
 
 [dependencies]
 lyrics-types = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+url = { workspace = true }

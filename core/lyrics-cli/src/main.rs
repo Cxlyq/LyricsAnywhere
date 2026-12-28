@@ -35,10 +35,11 @@ fn main() {
 
     match LyricsEngine::new(config, Arc::new(StdoutListener)) {
         Ok(engine) => {
-            println!(
-                "LyricsAnywhere Core M0 skeleton ready (contract schema v{}).",
-                engine.config().schema_version
-            );
+            let version = engine
+                .config()
+                .map(|c| c.schema_version)
+                .unwrap_or(CONTRACT_SCHEMA_VERSION);
+            println!("LyricsAnywhere Core ready (contract schema v{version}).");
         }
         Err(err) => {
             eprintln!("Failed to initialize LyricsEngine: {err}");

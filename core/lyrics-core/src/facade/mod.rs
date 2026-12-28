@@ -1,8 +1,13 @@
 //! Top-level orchestration facade exposed to Desktop (Tauri v2) and Android (UniFFI).
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
-use lyrics_types::{CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, StoragePaths};
+use lyrics_types::{
+    CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, NetConfig, StoragePaths,
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::net::NetClient;
 
 /// Callback interface implemented by platform shells to receive asynchronous [`CoreEvent`]s.
 ///
@@ -15,7 +20,8 @@ pub trait CoreEventListener: Send + Sync + 'static {
 
 /// Unified entry point owning all decoupled core subsystems and cancellation lifecycles.
 pub struct LyricsEngine {
-    config: CoreConfig,
+    config: RwLock<CoreConfig>,
+    net: NetClient,
     listener: Arc<dyn CoreEventListener>,
 }
 
@@ -23,12 +29,46 @@ impl LyricsEngine {
     /// Initializes a new [`LyricsEngine`] after validating platform-injected configuration.
     pub fn new(config: CoreConfig, listener: Arc<dyn CoreEventListener>) -> CoreResult<Self> {
         validate_storage_paths(&config.storage)?;
-        Ok(Self { config, listener })
+        let net = NetClient::new(config.network.clone())?;
+        Ok(Self {
+            config: RwLock::new(config),
+            net,
+            listener,
+        })
     }
 
-    /// Returns an immutable view of the active [`CoreConfig`].
-    pub fn config(&self) -> &CoreConfig {
-        &self.config
+    /// Returns a cloned snapshot of the active [`CoreConfig`].
+    pub fn config(&self) -> CoreResult<CoreConfig> {
+        let guard = self
+            .config
+            .read()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
+        Ok(guard.clone())
+    }
+
+    /// Returns a cloned handle to the shared outbound [`NetClient`].
+    pub fn net_client(&self) -> NetClient {
+        self.net.clone()
+    }
+
+    /// Atomically hot-reloads global network and proxy settings across all subsystems.
+    pub fn update_network_config(&self, net_config: NetConfig) -> CoreResult<()> {
+        self.net.update_config(net_config.clone())?;
+        let mut guard = self
+            .config
+            .write()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
+        guard.network = net_config;
+        Ok(())
+    }
+
+    /// Probes connectivity to `target_url` through the active proxy and returns latency in ms.
+    pub async fn test_connectivity(
+        &self,
+        target_url: &str,
+        cancel: &CancellationToken,
+    ) -> CoreResult<u64> {
+        self.net.test_connectivity(target_url, cancel).await
     }
 
     /// Emits an event through the registered platform listener.
