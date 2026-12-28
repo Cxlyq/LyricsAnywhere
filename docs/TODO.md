@@ -14,7 +14,7 @@
 2. **Mandatory Language Rules**:
    - All source code comments, doc comments, logs, and error messages **must be in English**.
    - Every Markdown document update must keep **both** English (`*.md`) and Simplified Chinese (`*.zh-CN.md`) files synchronized in the same commit.
-3. Branch off `main` for every task (e.g., `feat/core-net-proxy`), merge back to `main` after passing all checks, and delete the temporary branch.
+3. Branch off `main` for every task (e.g., `feat/core-net-proxy`), push the branch to GitHub (`git push -u origin <branch>`), merge into `main` using `--no-ff` after passing all checks, and **retain the branch on GitHub** for full traceability.
 4. Pre-commit verification gate:
    ```bash
    conda activate lyrics-anywhere
@@ -36,6 +36,7 @@
 - [x] Implement `lyrics-types` v1 DTOs, error codes, events, and JSON serialization compatibility tests
 - [x] Scaffold `lyrics-core` / `lyrics-ffi` / `lyrics-cli` & CI workflow; pass `fmt`, `clippy -D warnings`, and `test`
 - [x] Standardize default branch to `main`, commit M0, and push to GitHub `origin`
+- [x] Adopt official GNU GPLv3 (`GPL-3.0-only`) `LICENSE` and enable remote branch retention for traceability
 
 ### M1: Unified Network Proxy (`net`) & Dual-DB Storage (`storage`)
 - [ ] Branch `feat/core-net-proxy`: implement `NetClient` (`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` proxy, timeouts, retries, hot reload, connectivity probe)
@@ -97,3 +98,4 @@
 | Date | Phase | Summary | Next Step |
 | :--- | :--- | :--- | :--- |
 | 2026-12-28 | M0 | Finalized architecture, provisioned Conda `lyrics-anywhere` (Rust 1.100.1), created Cargo Workspace, `lyrics-types` v1 contracts, CI workflow, and synchronized English/Chinese docs; all checks (`fmt`/`clippy`/`test`) green and pushed to GitHub `main`. | Branch `feat/core-net-proxy` off `main` to start M1 (`net` proxy layer + `storage` dual SQLite DBs). |
+| 2026-12-28 | M0 | Adopted official GNU GPLv3 (`GPL-3.0-only`) `LICENSE`, updated `Cargo.toml` and bilingual docs, and switched Git workflow to retain pushed task branches on GitHub via `--no-ff` merges (`chore/repo-license-and-git-policy`). | Branch `feat/core-net-proxy` off `main` to start M1. |

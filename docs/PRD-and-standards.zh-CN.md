@@ -105,7 +105,7 @@ Core **禁止**自行推导 OS 路径，统一由平台外壳启动时传入 `St
 ### 4.1 仓库与分支原则
 - **统一 Monorepo + 目录隔离**：`core`、`desktop`、`android` 共存于同一仓库，以保证 DTO 契约修改的原子性。**严禁**使用不同长期分支隔离不同平台或模块。
 - **单一长期主干 `main`**：`main` 分支任何时刻都必须处于可编译、全测试通过状态；禁止直接在 `main` 上提交半成品。
-- **短期任务分支（合完即删）**：每个里程碑内的独立子模块或缺陷修复从 `main` 切出短期分支，完成后合并回 `main` 并删除该分支。
+- **可溯源任务分支（推送并保留）**：每个里程碑内的独立子模块或缺陷修复从 `main` 切出开发分支，**同步推送至 GitHub 远端**（`git push -u origin <branch>`），通过全部检查后使用 `--no-ff` 合并回 `main`；合并后**保留远端开发分支（不删除）**，以确保每个历史分支与合入记录均可完整溯源。
 
 ### 4.2 分支命名规范
 格式：`<type>/<scope>-<short-desc>`
@@ -130,3 +130,11 @@ Core **禁止**自行推导 OS 路径，统一由平台外壳启动时传入 `St
 2. **契约先行**：若必须修改对外 DTO 或事件结构，须先更新 `core/lyrics-types` 和中英文版 `docs/core-contract`，再改实现。
 3. **小步提交、同步更新双语 TODO**：每完成一个明确子任务，运行全套检查（`fmt` + `clippy` + `test`），同步更新 `docs/TODO.md` 与 `docs/TODO.zh-CN.md` 的进度勾选与「交接记录」，再执行规范 Git 提交。
 4. **保持环境一致**：本机 Rust 工具链统一通过 Conda 环境 `lyrics-anywhere` 管理（`conda activate lyrics-anywhere`）。
+
+---
+
+## 6. 开源协议
+
+本项目采用 **GNU General Public License v3.0（`GPL-3.0-only`）**（完整文本见 [LICENSE](../LICENSE)）：
+- 面向所有人免费使用、学习、修改与分发。
+- 强传染开源（Strong Copyleft）：基于本项目二次开发并分发的衍生项目也必须按照 GPLv3 开源其完整源代码。

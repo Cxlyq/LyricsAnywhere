@@ -14,7 +14,7 @@
 2. **强制语言规范**：
    - 所有源代码文件的注释、文档注释、日志与报错文本**必须全部使用英文**。
    - 任何 Markdown 文档变更都必须在同一次 Commit 中**同步更新英文版（`*.md`）与简体中文版（`*.zh-CN.md`）**。
-3. 每次开始新子任务前，从 `main` 切出功能分支（如 `feat/core-net-proxy`），完成后合并回 `main` 并删除短期分支。
+3. 每次开始新子任务前，从 `main` 切出功能分支（如 `feat/core-net-proxy`），将开发分支推送至 GitHub（`git push -u origin <branch>`），通过检查后以 `--no-ff` 合并回 `main`，并**保留远端开发分支以便溯源**。
 4. 提交前必须通过：
    ```bash
    conda activate lyrics-anywhere
@@ -36,6 +36,7 @@
 - [x] 实现 `lyrics-types` v1 完整 DTO、错误码、事件定义与序列化兼容性单元测试
 - [x] 搭建 `lyrics-core` / `lyrics-ffi` / `lyrics-cli` 编译骨架与 CI 配置，全量通过 `fmt` / `clippy` / `test`
 - [x] 规范 Git 主分支为 `main`，完成 M0 提交并推送至 GitHub 远端 `origin`
+- [x] 引入官方 GNU GPLv3（`GPL-3.0-only`）开源协议 `LICENSE` 并确立远端开发分支留存溯源规则
 
 ### M1：统一网络代理层（`net`）与双库存储层（`storage`）
 - [ ] 分支 `feat/core-net-proxy`：实现 `NetClient`（`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` 代理、超时重试、热更新与连通性测试）
@@ -97,3 +98,4 @@
 | 日期 | 阶段 | 摘要 | 备注 |
 | :--- | :--- | :--- | :--- |
 | 2026-12-28 | M0 | 完成架构定型、Conda `lyrics-anywhere` Rust 1.100.1 环境搭建、中英文双语 `docs/` 文档体系、Cargo Workspace、`lyrics-types` v1 契约代码、CI 工作流并推送至 GitHub `main`；`fmt`/`clippy`/`test` 全绿。 | 下一步：从 `main` 切出 `feat/core-net-proxy` 启动 M1（统一网络与代理层 + 双库 SQLite 存储层）。 |
+| 2026-12-28 | M0 | 引入官方 GNU GPLv3（`GPL-3.0-only`）`LICENSE`，更新 `Cargo.toml` 与双语文档，并将 Git 规范升级为“开发分支推送至 GitHub 且 `--no-ff` 合并后保留溯源”（`chore/repo-license-and-git-policy`）。 | 下一步：从 `main` 切出 `feat/core-net-proxy` 启动 M1。 |
