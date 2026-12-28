@@ -231,6 +231,28 @@ impl AssetManager {
 
         self.transition_state(asset_id, AssetState::Verifying)?;
 
+        match self.import_local_asset_inner(&entry, src_path) {
+            Ok((dest_path, installed_bytes)) => {
+                self.transition_state(asset_id, AssetState::Installed { installed_bytes })?;
+                Ok(dest_path)
+            }
+            Err(err) => {
+                let _ = self.transition_state(
+                    asset_id,
+                    AssetState::Failed {
+                        reason: err.message.clone(),
+                    },
+                );
+                Err(err)
+            }
+        }
+    }
+
+    fn import_local_asset_inner(
+        &self,
+        entry: &AssetManifestEntry,
+        src_path: &Path,
+    ) -> CoreResult<(PathBuf, u64)> {
         if !entry.sha256.trim().is_empty() {
             verify_sha256(src_path, &entry.sha256)?;
         }
@@ -244,16 +266,22 @@ impl AssetManager {
         let staging_path =
             Path::new(&self.paths.assets_dir).join(format!("{}.tmp", entry.filename));
 
-        fs::copy(src_path, &staging_path).map_err(|err| {
-            CoreError::new(ErrorCode::AssetError, "Failed to stage imported asset file")
-                .with_detail(err.to_string())
-        })?;
+        if let Err(err) = fs::copy(src_path, &staging_path) {
+            let _ = fs::remove_file(&staging_path);
+            return Err(CoreError::new(
+                ErrorCode::AssetError,
+                "Failed to stage imported asset file",
+            )
+            .with_detail(err.to_string()));
+        }
 
-        atomic_move(&staging_path, &dest_path)?;
+        if let Err(err) = atomic_move(&staging_path, &dest_path) {
+            let _ = fs::remove_file(&staging_path);
+            return Err(err);
+        }
 
         let installed_bytes = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
-        self.transition_state(asset_id, AssetState::Installed { installed_bytes })?;
-        Ok(dest_path)
+        Ok((dest_path, installed_bytes))
     }
 
     /// Safely uninstalls `asset_id` by invoking `unload_hook` FIRST to release any open file
@@ -783,5 +811,103 @@ mod tests {
             .import_local_asset("checked-dict", &valid_local)
             .expect("valid local import should succeed");
         assert_eq!(fs::read(&imported).expect("read imported"), valid_bytes);
+    }
+
+    #[test]
+    fn local_import_failure_transitions_out_of_verifying_to_failed() {
+        let dir = tempdir().expect("tempdir");
+        let paths = make_paths(dir.path());
+
+        let valid_local = dir.path().join("valid.dic.zst");
+        let valid_bytes = b"authentic-dictionary-bytes".to_vec();
+        fs::write(&valid_local, &valid_bytes).expect("write valid file");
+        let valid_sha = compute_file_sha256(&valid_local).expect("hash valid");
+
+        let bad_local = dir.path().join("tampered.dic.zst");
+        fs::write(&bad_local, b"corrupted-local-bytes").expect("write bad file");
+
+        let manifest = AssetManifestEntry {
+            id: "strict-local".to_string(),
+            kind: AssetKind::JapaneseDictionary,
+            display_name: "Strict Local".to_string(),
+            description: "Local import failure recovery test".to_string(),
+            version: "1.0.0".to_string(),
+            filename: "strict-local.dic.zst".to_string(),
+            download_url: "http://127.0.0.1:1/unused".to_string(),
+            expected_bytes: valid_bytes.len() as u64,
+            sha256: valid_sha,
+        };
+
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            ..NetConfig::default()
+        })
+        .expect("net");
+        let listener = Arc::new(TestListener::new());
+        let mgr = AssetManager::with_manifests(paths, net, listener.clone(), vec![manifest]);
+
+        // Missing file must fail without leaving NotInstalled state.
+        let missing_err = mgr
+            .import_local_asset("strict-local", dir.path().join("missing.dic"))
+            .expect_err("missing source must fail");
+        assert_eq!(missing_err.code, ErrorCode::AssetError);
+        assert_eq!(
+            mgr.list_assets().expect("list")[0].state,
+            AssetState::NotInstalled
+        );
+
+        // SHA-256 mismatch must fail and transition Verifying -> Failed (never stuck in Verifying).
+        let sha_err = mgr
+            .import_local_asset("strict-local", &bad_local)
+            .expect_err("corrupted local file must fail");
+        assert_eq!(sha_err.code, ErrorCode::AssetError);
+        assert!(matches!(
+            mgr.list_assets().expect("list")[0].state,
+            AssetState::Failed { .. }
+        ));
+
+        // Retrying with a valid local file recovers cleanly to Installed.
+        let installed = mgr
+            .import_local_asset("strict-local", &valid_local)
+            .expect("retry with valid local file must succeed");
+        assert_eq!(fs::read(&installed).expect("read"), valid_bytes);
+        assert_eq!(
+            mgr.list_assets().expect("list")[0].state,
+            AssetState::Installed {
+                installed_bytes: valid_bytes.len() as u64
+            }
+        );
+
+        // Verify emitted state sequence includes Verifying -> Failed -> Verifying -> Installed.
+        let events = listener.events.lock().expect("lock events");
+        assert_eq!(events.len(), 4);
+        assert!(matches!(
+            events[0],
+            CoreEvent::AssetStateChanged {
+                state: AssetState::Verifying,
+                ..
+            }
+        ));
+        assert!(matches!(
+            events[1],
+            CoreEvent::AssetStateChanged {
+                state: AssetState::Failed { .. },
+                ..
+            }
+        ));
+        assert!(matches!(
+            events[2],
+            CoreEvent::AssetStateChanged {
+                state: AssetState::Verifying,
+                ..
+            }
+        ));
+        assert!(matches!(
+            events[3],
+            CoreEvent::AssetStateChanged {
+                state: AssetState::Installed { .. },
+                ..
+            }
+        ));
     }
 }
