@@ -97,11 +97,20 @@ Core **禁止**自行推导 OS 路径，统一由平台外壳启动时传入 `St
 5. **竞态与取消安全**：
    - 所有跨网络/耗时异步任务必须接受 `CancellationToken`，快速切歌或用户取消时立即中止过期任务，防止旧数据覆写新状态。
 6. **每次提交前必跑检查**：
-   ```bash
-   cargo fmt --all -- --check
-   cargo clippy --workspace --all-targets -- -D warnings
-   cargo test --workspace
-   ```
+   - **核心引擎（`core/`）**：
+     ```bash
+     cargo fmt --all -- --check
+     cargo clippy --workspace --all-targets -- -D warnings
+     cargo test --workspace
+     ```
+   - **桌面端（`desktop/`，已接入 `.github/workflows/desktop-ci.yml` 强制门禁）**：
+     ```bash
+     pnpm --dir desktop check
+     pnpm --dir desktop build
+     cargo fmt --manifest-path desktop/src-tauri/Cargo.toml -- --check
+     cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+     cargo test --manifest-path desktop/src-tauri/Cargo.toml
+     ```
 
 ---
 
