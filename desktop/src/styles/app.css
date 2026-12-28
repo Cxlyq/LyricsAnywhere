@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+:root {
+  --brand-accent-light: #4f46e5;
+  --brand-accent-dark: #818cf8;
+  --surface-light: #f8fafc;
+  --surface-dark: #0f172a;
+  --panel-light: #ffffff;
+  --panel-dark: #1e293b;
+  --text-light: #0f172a;
+  --text-dark: #f1f5f9;
+  --muted-light: #475569;
+  --muted-dark: #94a3b8;
+  --border-light: #e2e8f0;
+  --border-dark: #334155;
+
+  --accent-color: var(--brand-accent-light);
+  --surface-bg: var(--surface-light);
+  --panel-bg: var(--panel-light);
+  --text-primary: var(--text-light);
+  --text-muted: var(--muted-light);
+  --border-subtle: var(--border-light);
+
+  color-scheme: light dark;
+  accent-color: var(--accent-color);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-color: var(--brand-accent-dark);
+    --surface-bg: var(--surface-dark);
+    --panel-bg: var(--panel-dark);
+    --text-primary: var(--text-dark);
+    --text-muted: var(--muted-dark);
+    --border-subtle: var(--border-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --accent-color: light-dark(var(--brand-accent-light), var(--brand-accent-dark));
+    --surface-bg: light-dark(var(--surface-light), var(--surface-dark));
+    --panel-bg: light-dark(var(--panel-light), var(--panel-dark));
+    --text-primary: light-dark(var(--text-light), var(--text-dark));
+    --text-muted: light-dark(var(--muted-light), var(--muted-dark));
+    --border-subtle: light-dark(var(--border-light), var(--border-dark));
+  }
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans JP", sans-serif;
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
+}
+
+/* Transparent frameless overlay root */
+html.overlay-root,
+body.overlay-body {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  color-scheme: dark;
+}
+
+ruby {
+  ruby-position: over;
+}
+
+rt {
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  user-select: none;
+}

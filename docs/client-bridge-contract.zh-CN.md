@@ -3,7 +3,7 @@
 > 语言：[English](client-bridge-contract.md) | **简体中文**
 > **契约版本**：`CONTRACT_SCHEMA_VERSION = 1`
 > **适用范围**：全端通用（**Windows 11** / **Linux** / **Android 16+**，不含特定操作系统实现细节）
-> **各平台专属实现规范**：[Windows 11（Tauri v2 + Svelte 5）](platforms/windows.zh-CN.md) · *Linux（规划中）* · *Android 16+（规划中）*
+> **各平台专属实现规范**：[Windows 11（Tauri v2 + Svelte 5）](platforms/windows.zh-CN.md) · [Linux Ubuntu 26.04 LTS](platforms/linux.zh-CN.md) · *Android 16+（规划中）*
 
 本文档定义任意 LyricsAnywhere 客户端的 **跨端通用前后端交互契约、传输数据结构与核心运行时序模型**（正常播放、暂停/恢复/Seek/偏移微调、切歌与快速切歌防抖），作为桌面端与移动端并行开发的统一依据。
 

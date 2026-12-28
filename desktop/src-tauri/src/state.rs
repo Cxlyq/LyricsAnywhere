@@ -1,0 +1,440 @@
+//! Shared desktop shell state, hydration snapshot cache, and masked config views.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+
+use lyrics_core::LyricsEngine;
+use lyrics_types::{
+    AnnotationResult, AnnotatorConfig, CoreError, CoreResult, ErrorCode, LlmKind, LyricDocument,
+    NetConfig, SyncSnapshot, TrackIdentity, TranslationResult, TranslatorConfig,
+    CONTRACT_SCHEMA_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
+
+use crate::platform::{current_capabilities, DesktopCapabilities};
+
+/// Floating overlay window runtime visibility and click-through state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayWindowState {
+    /// Whether the floating overlay is currently shown.
+    pub visible: bool,
+    /// Whether pointer click-through locking is active.
+    pub locked: bool,
+    /// Whether the overlay stays above regular windows.
+    pub always_on_top: bool,
+}
+
+impl Default for OverlayWindowState {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            locked: false,
+            always_on_top: true,
+        }
+    }
+}
+
+/// Persisted desktop UI appearance and behavior settings (stored in `data_dir/ui-settings.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUiSettings {
+    /// Display Japanese Kanji Furigana above lyrics.
+    pub show_furigana: bool,
+    /// Display Romanized Japanese pronunciation.
+    pub show_romaji: bool,
+    /// Display bilingual translation line.
+    pub show_translation: bool,
+    /// Overlay layout mode (`"singleLine"` or `"doubleLine"`).
+    pub layout_mode: String,
+    /// CSS font-family stack for lyrics rendering.
+    pub font_family: String,
+    /// Base font size in pixels for the active lyric line.
+    pub font_size_px: u32,
+    /// Furigana scale multiplier relative to `font_size_px`.
+    pub furigana_scale: f32,
+    /// CSS color for the active lyric line.
+    pub active_text_color: String,
+    /// CSS color for the inactive/preview lyric line.
+    pub inactive_text_color: String,
+    /// CSS color for text stroke outline.
+    pub stroke_color: String,
+    /// Text stroke width in pixels.
+    pub stroke_width_px: f32,
+    /// Translucent overlay card backdrop opacity (`0.0..=1.0`).
+    pub background_opacity: f32,
+    /// Hide the overlay automatically when playback is paused or stopped.
+    pub auto_hide_when_paused: bool,
+    /// Global shortcut string used to lock/unlock click-through mode.
+    pub unlock_hotkey: String,
+    /// Media session source app identifiers to ignore.
+    #[serde(default)]
+    pub ignored_media_apps: Vec<String>,
+}
+
+impl Default for DesktopUiSettings {
+    fn default() -> Self {
+        Self {
+            show_furigana: true,
+            show_romaji: true,
+            show_translation: true,
+            layout_mode: "doubleLine".to_string(),
+            font_family: "\"Noto Sans JP\", \"Yu Gothic UI\", \"Meiryo\", system-ui, sans-serif"
+                .to_string(),
+            font_size_px: 28,
+            furigana_scale: 0.48,
+            active_text_color: "#ffffff".to_string(),
+            inactive_text_color: "rgba(255, 255, 255, 0.65)".to_string(),
+            stroke_color: "rgba(10, 14, 24, 0.92)".to_string(),
+            stroke_width_px: 2.0,
+            background_opacity: 0.42,
+            auto_hide_when_paused: false,
+            unlock_hotkey: "Ctrl+Alt+L".to_string(),
+            ignored_media_apps: Vec::new(),
+        }
+    }
+}
+
+/// Masked view of an [`lyrics_types::LlmProfile`] safe to return to WebViews.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmProfileView {
+    /// Profile identifier.
+    pub id: String,
+    /// Human-readable profile name.
+    pub display_name: String,
+    /// Wire protocol kind.
+    pub kind: LlmKind,
+    /// Endpoint base URL.
+    pub base_url: String,
+    /// Model name.
+    pub model: String,
+    /// Sampling temperature.
+    pub temperature: f32,
+    /// Optional output token cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    /// Whether an API key is configured.
+    pub has_api_key: bool,
+    /// Masked key hint (never plaintext).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_masked: Option<String>,
+}
+
+/// Masked view of [`TranslatorConfig`] safe to return to WebViews.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "provider", rename_all = "camelCase")]
+pub enum TranslatorView {
+    /// Whole-song contextual LLM batch translator.
+    #[serde(rename_all = "camelCase")]
+    LlmBatch {
+        /// Referenced LLM profile ID.
+        llm_profile_id: String,
+        /// Whether Ateji refinement is requested alongside translation.
+        include_ruby_refinement: bool,
+    },
+    /// Microsoft Azure Translator.
+    #[serde(rename_all = "camelCase")]
+    Azure {
+        /// Azure region.
+        region: String,
+        /// Optional custom endpoint.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint: Option<String>,
+        /// Whether an API key is stored.
+        has_api_key: bool,
+    },
+    /// Google Cloud Translation.
+    #[serde(rename_all = "camelCase")]
+    Google {
+        /// Whether an API key is stored.
+        has_api_key: bool,
+    },
+    /// DeepL API.
+    #[serde(rename_all = "camelCase")]
+    DeepL {
+        /// Optional custom endpoint.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint: Option<String>,
+        /// Whether an API key is stored.
+        has_api_key: bool,
+    },
+    /// Custom HTTP translator endpoint.
+    #[serde(rename_all = "camelCase")]
+    CustomHttp {
+        /// Provider identifier.
+        provider_id: String,
+        /// Target HTTP URL.
+        endpoint: String,
+        /// Whether an API key is stored.
+        has_api_key: bool,
+    },
+}
+
+/// Sanitized settings view returned to the Settings UI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreSettingsView {
+    /// Active network & proxy configuration.
+    pub network: NetConfig,
+    /// Active Japanese annotator preferences.
+    pub annotator: AnnotatorConfig,
+    /// Target translation/explanation language code.
+    pub target_lang: String,
+    /// Optional default LLM profile ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_llm_profile_id: Option<String>,
+    /// Masked LLM profile metadata list.
+    pub llm_profiles: Vec<LlmProfileView>,
+    /// Optional masked active translator view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_translator: Option<TranslatorView>,
+}
+
+/// Complete bootstrap snapshot returned when any desktop window mounts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopBootstrapState {
+    /// Frozen core contract schema version.
+    pub schema_version: u32,
+    /// Host OS capability flags.
+    pub capabilities: DesktopCapabilities,
+    /// Current overlay window state.
+    pub overlay: OverlayWindowState,
+    /// Current UI appearance settings.
+    pub ui_settings: DesktopUiSettings,
+    /// Currently active track fingerprint, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_track_fingerprint: Option<String>,
+    /// Currently active track metadata, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_track: Option<TrackIdentity>,
+    /// Active lyrics document, if resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics: Option<LyricDocument>,
+    /// Active Japanese annotation result, if resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation: Option<AnnotationResult>,
+    /// Active translation result, if resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<TranslationResult>,
+    /// Latest timeline synchronization snapshot, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_snapshot: Option<SyncSnapshot>,
+}
+
+/// Desktop-shell push event emitted on the `desktop-event` Tauri channel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", content = "payload", rename_all = "camelCase")]
+pub enum DesktopEvent {
+    /// Overlay visibility or click-through lock changed.
+    OverlayStateChanged(OverlayWindowState),
+    /// Cross-window UI settings updated.
+    UiSettingsChanged(DesktopUiSettings),
+}
+
+/// In-memory cache of the latest playback/lyrics state for instant window hydration.
+#[derive(Debug, Default, Clone)]
+pub struct HydrationCache {
+    /// Active track fingerprint.
+    pub active_track_fingerprint: Option<String>,
+    /// Active track metadata.
+    pub active_track: Option<TrackIdentity>,
+    /// Active lyric document.
+    pub lyrics: Option<LyricDocument>,
+    /// Active annotation result.
+    pub annotation: Option<AnnotationResult>,
+    /// Active translation result.
+    pub translation: Option<TranslationResult>,
+    /// Latest emitted sync snapshot.
+    pub sync_snapshot: Option<SyncSnapshot>,
+}
+
+/// Top-level Tauri managed application state.
+pub struct AppState {
+    /// Shared platform-agnostic Rust core engine.
+    pub engine: Arc<LyricsEngine>,
+    /// Latest playback/lyrics state for window hydration.
+    pub hydration: Arc<RwLock<HydrationCache>>,
+    /// Persisted UI settings.
+    pub ui_settings: RwLock<DesktopUiSettings>,
+    /// Overlay window state.
+    pub overlay_state: RwLock<OverlayWindowState>,
+    /// Active single-line LLM explanation cancellation tokens keyed by `request_id`.
+    pub explain_cancels: Mutex<HashMap<String, CancellationToken>>,
+    /// Path to `data_dir/ui-settings.json`.
+    ui_settings_path: PathBuf,
+}
+
+impl AppState {
+    /// Creates a new [`AppState`] and loads persisted `ui-settings.json` if present.
+    pub fn new(
+        engine: Arc<LyricsEngine>,
+        hydration: Arc<RwLock<HydrationCache>>,
+        data_dir: &Path,
+    ) -> Self {
+        let ui_settings_path = data_dir.join("ui-settings.json");
+        let ui_settings = load_ui_settings(&ui_settings_path);
+        Self {
+            engine,
+            hydration,
+            ui_settings: RwLock::new(ui_settings),
+            overlay_state: RwLock::new(OverlayWindowState::default()),
+            explain_cancels: Mutex::new(HashMap::new()),
+            ui_settings_path,
+        }
+    }
+
+    /// Builds a complete [`DesktopBootstrapState`] snapshot for window initialization.
+    pub fn bootstrap_state(&self) -> CoreResult<DesktopBootstrapState> {
+        let cache = self
+            .hydration
+            .read()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Hydration lock poisoned"))?;
+        let ui_settings = self
+            .ui_settings
+            .read()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "UI settings lock poisoned"))?
+            .clone();
+        let overlay = self
+            .overlay_state
+            .read()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Overlay state lock poisoned"))?
+            .clone();
+
+        Ok(DesktopBootstrapState {
+            schema_version: CONTRACT_SCHEMA_VERSION,
+            capabilities: current_capabilities(),
+            overlay,
+            ui_settings,
+            active_track_fingerprint: cache.active_track_fingerprint.clone(),
+            active_track: cache.active_track.clone(),
+            lyrics: cache.lyrics.clone(),
+            annotation: cache.annotation.clone(),
+            translation: cache.translation.clone(),
+            sync_snapshot: cache.sync_snapshot.clone(),
+        })
+    }
+
+    /// Persists updated [`DesktopUiSettings`] into `data_dir/ui-settings.json`.
+    pub fn save_ui_settings(&self, settings: DesktopUiSettings) -> CoreResult<()> {
+        if let Some(parent) = self.ui_settings_path.parent() {
+            fs::create_dir_all(parent).map_err(|err| {
+                CoreError::new(
+                    ErrorCode::StorageError,
+                    format!("Failed to create UI settings directory: {err}"),
+                )
+            })?;
+        }
+        let serialized = serde_json::to_string_pretty(&settings).map_err(|err| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                format!("Failed to serialize UI settings: {err}"),
+            )
+        })?;
+        fs::write(&self.ui_settings_path, serialized).map_err(|err| {
+            CoreError::new(
+                ErrorCode::StorageError,
+                format!("Failed to write UI settings file: {err}"),
+            )
+        })?;
+
+        let mut guard = self
+            .ui_settings
+            .write()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "UI settings lock poisoned"))?;
+        *guard = settings;
+        Ok(())
+    }
+
+    /// Returns a sanitized [`CoreSettingsView`] with all API keys masked.
+    pub fn core_settings_view(&self) -> CoreResult<CoreSettingsView> {
+        let cfg = self.engine.config()?;
+        let llm_profiles = cfg
+            .llm_profiles
+            .iter()
+            .map(|profile| LlmProfileView {
+                id: profile.id.clone(),
+                display_name: profile.display_name.clone(),
+                kind: profile.kind,
+                base_url: profile.base_url.clone(),
+                model: profile.model.clone(),
+                temperature: profile.temperature,
+                max_tokens: profile.max_tokens,
+                has_api_key: !profile.api_key.trim().is_empty(),
+                api_key_masked: mask_secret(&profile.api_key),
+            })
+            .collect();
+
+        let active_translator = cfg.active_translator.as_ref().map(|t| match t {
+            TranslatorConfig::LlmBatch {
+                llm_profile_id,
+                include_ruby_refinement,
+            } => TranslatorView::LlmBatch {
+                llm_profile_id: llm_profile_id.clone(),
+                include_ruby_refinement: *include_ruby_refinement,
+            },
+            TranslatorConfig::Azure {
+                api_key,
+                region,
+                endpoint,
+            } => TranslatorView::Azure {
+                region: region.clone(),
+                endpoint: endpoint.clone(),
+                has_api_key: !api_key.trim().is_empty(),
+            },
+            TranslatorConfig::Google { api_key } => TranslatorView::Google {
+                has_api_key: !api_key.trim().is_empty(),
+            },
+            TranslatorConfig::DeepL { api_key, endpoint } => TranslatorView::DeepL {
+                endpoint: endpoint.clone(),
+                has_api_key: !api_key.trim().is_empty(),
+            },
+            TranslatorConfig::CustomHttp {
+                provider_id,
+                endpoint,
+                api_key,
+            } => TranslatorView::CustomHttp {
+                provider_id: provider_id.clone(),
+                endpoint: endpoint.clone(),
+                has_api_key: api_key
+                    .as_deref()
+                    .map(|k| !k.trim().is_empty())
+                    .unwrap_or(false),
+            },
+        });
+
+        Ok(CoreSettingsView {
+            network: cfg.network,
+            annotator: cfg.annotator,
+            target_lang: cfg.target_lang,
+            default_llm_profile_id: cfg.default_llm_profile_id,
+            llm_profiles,
+            active_translator,
+        })
+    }
+}
+
+fn load_ui_settings(path: &Path) -> DesktopUiSettings {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<DesktopUiSettings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn mask_secret(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= 6 {
+        return Some("****".to_string());
+    }
+    let prefix: String = chars.iter().take(3).collect();
+    let suffix: String = chars.iter().skip(chars.len() - 4).collect();
+    Some(format!("{prefix}****{suffix}"))
+}
