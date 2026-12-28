@@ -169,9 +169,19 @@ media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
 
 ---
 
-### 模块 10：`facade`（`LyricsEngine` 门面）
-- **职责**：唯一对外状态机与调度中心，封装内部 Tokio Runtime、切歌 `CancellationToken`、事件广播及内存压力钩子 `on_memory_pressure()`。
+### 模块 10：`facade`（`LyricsEngine` 门面）与 `lyrics-ffi`（Android UniFFI 导出层）
+- **职责**：唯一对外状态机与调度中心，封装单曲 `CancellationToken` 快速切歌防竞态管线（`run_track_pipeline`）、事件广播与 `on_memory_pressure()` 内存压力释放钩子（对接 Android `onTrimMemory`）。
 - **对外生命周期**：
   1. `LyricsEngine::new(config: CoreConfig, listener: Arc<dyn CoreEventListener>)`
-  2. 运行期接收平台命令（`update_media_state`、`adjust_offset`、`request_translation`、`explain_line`、`update_proxy`、`download_asset`、`load_asset`、`unload_asset`、`uninstall_asset`、`clear_cache`、`on_memory_pressure` 等）
+  2. 运行期接收平台命令（`update_media_state`、`tick_sync`、`adjust_offset`、`set_offset`、`fetch_lyrics`、`search_lyrics_manual`、`select_lyrics_candidate`、`import_manual_lyrics`、`annotate_lyrics`、`apply_llm_ruby_overrides`、`translate_lyrics`、`refine_japanese_annotations`、`explain_line`、`update_network_config`、`test_connectivity`、`update_annotator_config`、`update_llm_profiles`、`update_active_translator`、`download_asset`、`load_asset`、`unload_asset`、`uninstall_asset`、`storage_stats`、`clear_cache`、`on_memory_pressure`、`run_track_pipeline` 等）
   3. 通过 `CoreEventListener::on_event(event: CoreEvent)` 向平台外壳推送状态变化。
+- **Android Kotlin 绑定（`core/lyrics-ffi`）**：
+  - 导出 `FfiLyricsEngine`（内嵌多线程 Tokio Runtime）、`FfiEventListener`（`on_event_json`）、`FfiStorageStats`、`FfiError` 与 `contract_schema_version()`。
+  - 生成 Kotlin 绑定命令：
+    ```bash
+    cargo build -p lyrics-ffi
+    cargo run -p lyrics-ffi --bin uniffi-bindgen -- generate \
+      --library target/debug/liblyrics_ffi.so \
+      --language kotlin \
+      --out-dir android/bindings
+    ```

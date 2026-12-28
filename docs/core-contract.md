@@ -169,9 +169,19 @@ media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
 
 ---
 
-### Module 10: `facade` (`LyricsEngine`)
-- **Responsibility**: Single orchestration entry point owning the internal Tokio runtime, per-track `CancellationToken` race guard, event fan-out, and `on_memory_pressure()` hook (linked to Android `onTrimMemory`).
+### Module 10: `facade` (`LyricsEngine`) & `lyrics-ffi` (Android UniFFI Export)
+- **Responsibility**: Single orchestration entry point owning the per-track `CancellationToken` race guard (`run_track_pipeline` + automatic cancel on rapid skip), event fan-out, and `on_memory_pressure()` hook (linked to Android `onTrimMemory`).
 - **Lifecycle**:
   1. `LyricsEngine::new(config: CoreConfig, listener: Arc<dyn CoreEventListener>)`
-  2. Accepts platform commands (`update_media_state`, `adjust_offset`, `request_translation`, `explain_line`, `update_proxy`, `download_asset`, `load_asset`, `unload_asset`, `uninstall_asset`, `clear_cache`, `on_memory_pressure`, etc.)
+  2. Accepts platform commands (`update_media_state`, `tick_sync`, `adjust_offset`, `set_offset`, `fetch_lyrics`, `search_lyrics_manual`, `select_lyrics_candidate`, `import_manual_lyrics`, `annotate_lyrics`, `apply_llm_ruby_overrides`, `translate_lyrics`, `refine_japanese_annotations`, `explain_line`, `update_network_config`, `test_connectivity`, `update_annotator_config`, `update_llm_profiles`, `update_active_translator`, `download_asset`, `load_asset`, `unload_asset`, `uninstall_asset`, `storage_stats`, `clear_cache`, `on_memory_pressure`, `run_track_pipeline`, etc.)
   3. Pushes asynchronous updates via `CoreEventListener::on_event(CoreEvent)`.
+- **Android Kotlin Bindings (`core/lyrics-ffi`)**:
+  - Exports `FfiLyricsEngine` (owning an embedded multi-threaded Tokio runtime), `FfiEventListener` (`on_event_json`), `FfiStorageStats`, `FfiError`, and `contract_schema_version()`.
+  - Generate Kotlin bindings via:
+    ```bash
+    cargo build -p lyrics-ffi
+    cargo run -p lyrics-ffi --bin uniffi-bindgen -- generate \
+      --library target/debug/liblyrics_ffi.so \
+      --language kotlin \
+      --out-dir android/bindings
+    ```

@@ -2,7 +2,7 @@
 
 > Language: **English** | [简体中文](TODO.zh-CN.md)
 > **Last Updated**: 2026-12-28
-> **Active Milestone**: `M6: LyricsEngine Facade, CLI Verification & UniFFI Export` *(ready to start; M0–M5 completed)*
+> **Active Milestone**: `Phase 2: Desktop App — Tauri v2` *(Phase 1 Rust Core M0–M6 completed & tagged `core-v0.1.0`)*
 > **Active Branch**: `main`
 > **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
@@ -69,12 +69,12 @@
 - [x] Branch `feat/core-translator`: implement `LlmBatchTranslator` (whole-song contextual JSON translation, line-count validation, optional Ateji overrides)
 - [x] Implement traditional MT adapters (Azure / Google / DeepL / Custom HTTP) with WireMock integration tests
 
-### M6: `LyricsEngine` Facade, CLI Verification & UniFFI Export
-- [ ] Branch `feat/core-facade-ffi`: wire all modules in `LyricsEngine` with rapid-skip `CancellationToken` race protection
-- [ ] Expose `on_memory_pressure()` hook to unload large dictionaries under memory pressure
-- [ ] Expand `lyrics-cli` for full end-to-end verification (media sync → search → annotate → translate → explain → proxy switch → cache clear)
-- [ ] Configure UniFFI bindings in `lyrics-ffi` and verify generated Kotlin bindings compile cleanly
-- [ ] Tag release `core-v0.1.0`
+### M6: `LyricsEngine` Facade, CLI Verification & UniFFI Export (Completed)
+- [x] Branch `feat/core-facade-ffi`: wire all modules in `LyricsEngine` with rapid-skip `CancellationToken` race protection
+- [x] Expose `on_memory_pressure()` hook to unload large dictionaries under memory pressure
+- [x] Expand `lyrics-cli` for full end-to-end verification (media sync → search → annotate → translate → explain → proxy switch → cache clear)
+- [x] Configure UniFFI bindings in `lyrics-ffi` and verify generated Kotlin bindings compile cleanly
+- [x] Tag release `core-v0.1.0`
 
 ---
 
@@ -107,5 +107,6 @@
 | 2026-12-28 | M4 | Completed `ja_annotator` (pure-Rust `vibrato` + `ruzstd`, hot load/unload & `on_memory_pressure`, Kanji/okurigana Ruby alignment, Hepburn/Kunrei Romaji with particle `は/へ/を`, three-tier `UserEdited > LlmRefined > Offline` conservation merge, layered `cache.db`, and single `enable_llm_refinement` switch) on `feat/core-ja-annotator`; all 36 tests passing and merged to `main`. | Branch `feat/core-llm-provider` off `main` to start M5 (LLM protocol adapters, streaming line explainer & batch translators). |
 | 2026-12-28 | M5 | Completed pure-protocol `llm::LlmProvider` (OpenAI-compatible / Gemini Native / Anthropic + incremental SSE streaming) and on-demand `LyricExplainer` (surrounding context, streaming chunks, `cache.db`, Markdown fallback) wired into `LyricsEngine` on `feat/core-llm-provider`; all 40 tests passing. | Branch `feat/core-translator` off `main` to implement `LlmBatchTranslator`, standalone Ateji refiner & traditional MT adapters. |
 | 2026-12-28 | M5 | Completed `translator` (`LlmBatchTranslator` with automatic M4 Ateji handshake via `enable_llm_refinement`, standalone `refine_ateji_with_llm`, Azure / Google / DeepL / CustomHttp batch adapters, `cache.db` caching) wired into `LyricsEngine` on `feat/core-translator`; all 42 tests passing and merged to `main`. | Branch `feat/core-facade-ffi` off `main` to start M6 (rapid-skip `CancellationToken` orchestration, end-to-end `lyrics-cli`, UniFFI Kotlin bindings & `core-v0.1.0` tag). |
+| 2026-12-28 | M6 | Completed Phase 1 Rust Core on `feat/core-facade-ffi`: rapid-skip `CancellationToken` `run_track_pipeline`, `lyrics-cli demo/info/fetch` E2E harness, full `lyrics-ffi` UniFFI export verified with generated Android Kotlin `lyrics_ffi.kt`; all 43 tests green, merged to `main`, and tagged **`core-v0.1.0`**. | Ready for Phase 2 (`desktop/` Tauri v2 for Windows 11 + Linux) or Phase 3 (`android/` Kotlin Compose for Android 16+). |
 | 2026-12-28 | M2 | Fixed inline enhanced-LRC parsing in `lrc_parser` so literal/unclosed `<` characters (e.g. `<3`, `<music>`) no longer swallow subsequent `<mm:ss.xx>` word timestamps or fragment same-timestamp `WordTiming` spans (`fix/core-lrc-inline-angle-bracket`); added regression unit test, all 25 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3. |
 | 2026-12-28 | M4 | Fixed `AssetManager::import_local_asset` state recovery so SHA-256 or I/O failures transition out of `AssetState::Verifying` into `AssetState::Failed` and clean up `.tmp` staging files (`fix/core-assets-import-fail-state`); added regression unit test, all 37 tests passing and merged to `main`. | Branch `feat/core-llm-provider` off `main` to start M5. |

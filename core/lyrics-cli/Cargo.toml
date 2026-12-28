@@ -11,3 +11,7 @@ rust-version.workspace = true
 lyrics-core = { workspace = true }
 lyrics-types = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+vibrato = { workspace = true }

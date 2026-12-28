@@ -2,7 +2,7 @@
 
 > 语言：[English](TODO.md) | **简体中文**
 > **最后更新**：2026-12-28
-> **当前阶段**：`M6：LyricsEngine 门面整合、CLI 验收与 UniFFI 导出`（待开始，M0–M5 已完成）
+> **当前阶段**：`第二阶段：桌面端 Tauri v2`（第一阶段 Rust Core M0–M6 已全部完成并打标签 `core-v0.1.0`）
 > **当前分支**：`main`
 > **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
 
@@ -69,12 +69,12 @@
 - [x] 分支 `feat/core-translator`：实现 `LlmBatchTranslator`（整曲上下文 JSON 翻译 + 行数校验 + 可选当て字精校）
 - [x] 实现传统机翻适配器（Azure / Google / DeepL / Custom HTTP）及 WireMock 集成测试
 
-### M6：`LyricsEngine` 门面整合、CLI 验收与 UniFFI 导出
-- [ ] 分支 `feat/core-facade-ffi`：完成 `LyricsEngine` 全流程编排与快速切歌 `CancellationToken` 防竞态机制
-- [ ] 暴露 `on_memory_pressure()` 内存压力释放接口（联动卸载大型词典）
-- [ ] 完善 `lyrics-cli` 全链路联调工具（模拟媒体状态 → 搜词 → 注音 → 翻译 → 精讲 → 切代理 → 清缓存）
-- [ ] 在 `lyrics-ffi` 中完成 UniFFI 绑定导出并验证生成无报错的 Kotlin 接口代码
-- [ ] 打标签 `core-v0.1.0`
+### M6：`LyricsEngine` 门面整合、CLI 验收与 UniFFI 导出（已完成）
+- [x] 分支 `feat/core-facade-ffi`：完成 `LyricsEngine` 全流程编排与快速切歌 `CancellationToken` 防竞态机制
+- [x] 暴露 `on_memory_pressure()` 内存压力释放接口（联动卸载大型词典）
+- [x] 完善 `lyrics-cli` 全链路联调工具（模拟媒体状态 → 搜词 → 注音 → 翻译 → 精讲 → 切代理 → 清缓存）
+- [x] 在 `lyrics-ffi` 中完成 UniFFI 绑定导出并验证生成无报错的 Kotlin 接口代码
+- [x] 打标签 `core-v0.1.0`
 
 ---
 
@@ -107,5 +107,6 @@
 | 2026-12-28 | M4 | 在 `feat/core-ja-annotator` 完成 `ja_annotator`（纯 Rust `vibrato` + `ruzstd`、热加载/卸载与 `on_memory_pressure`、汉字/送假名精准 Ruby 对齐、Hepburn/Kunrei 罗马音及助词 `は/へ/を`、三层优先级守恒融合、分层缓存与 `enable_llm_refinement` 唯一总开关），全部 36 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5（大模型协议适配、流式单句精讲与批量翻译）。 |
 | 2026-12-28 | M5 | 在 `feat/core-llm-provider` 完成纯协议层 `llm::LlmProvider`（OpenAI 兼容 / Gemini 原生 / Anthropic + 增量 SSE 流式拆包）与按需单句精讲 `LyricExplainer`（前后文上下文、流式事件、缓存与 Markdown 降级）并接入 `LyricsEngine`，全部 40 项测试通过。 | 下一步：从 `main` 切出 `feat/core-translator` 实现整曲批量翻译、独立当て字精校与传统机翻适配器。 |
 | 2026-12-28 | M5 | 在 `feat/core-translator` 完成 `translator` 模块（`LlmBatchTranslator` 整曲翻译 + 联动 `enable_llm_refinement` 自动触发 M4 当て字融合、独立轻量当て字精校、Azure / Google / DeepL / CustomHttp 批量适配器与 `cache.db` 缓存）并接入 `LyricsEngine`，全部 42 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-facade-ffi` 启动 M6（切歌防竞态编排、CLI 全链路验收、UniFFI Kotlin 导出与 `core-v0.1.0` 标签）。 |
+| 2026-12-28 | M6 | 在 `feat/core-facade-ffi` 完成第一阶段 Rust Core 收官：快速切歌 `CancellationToken` 编排管线、`lyrics-cli`（`demo`/`info`/`fetch`）全链路验收、`lyrics-ffi` 完整 UniFFI 导出并实测生成 Android Kotlin 绑定 `lyrics_ffi.kt`；43 项测试全绿，合入 `main` 并打标签 **`core-v0.1.0`**。 | 下一步：可启动第二阶段 `desktop/`（Tauri v2 桌面端）或第三阶段 `android/`（Kotlin Compose 安卓端）。 |
 | 2026-12-28 | M2 | 修复 `lrc_parser` 逐字增强 LRC 解析中未闭合/字面量 `<`（如 `<3`、`<music>`）贪婪吞噬后续 `<mm:ss.xx>` 时间戳及拆分同时间戳片段的缺陷（`fix/core-lrc-inline-angle-bracket`），补充对应回归单测，全部 25 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-media-sync` 启动 M3。 |
 | 2026-12-28 | M4 | 修复 `AssetManager::import_local_asset` 在 SHA-256 校验或落盘失败时状态卡死在 `AssetState::Verifying` 且未清理 `.tmp` 临时文件的缺陷（`fix/core-assets-import-fail-state`），补充状态恢复回归单测，全部 37 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5。 |
