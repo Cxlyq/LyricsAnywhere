@@ -19,7 +19,7 @@ async-trait = "0.1"
 futures-util = "0.3"
 lyrics-types = { path = "core/lyrics-types" }
 lyrics-core = { path = "core/lyrics-core" }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks", "stream", "gzip", "brotli"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2", "system-proxy", "json", "socks", "stream", "gzip", "brotli"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 ruzstd = "0.7"
 serde = { version = "1", features = ["derive"] }
