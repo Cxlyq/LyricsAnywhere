@@ -47,11 +47,11 @@ pub fn run() {
             spawn_idle_unload_watcher(engine.clone());
 
             let app_state = AppState::new(engine.clone(), hydration, &data_dir);
-            let initial_hotkey = app_state
+            let (initial_hotkey, initial_locale) = app_state
                 .ui_settings
                 .read()
-                .map(|s| s.unlock_hotkey.clone())
-                .unwrap_or_else(|_| "Ctrl+Alt+L".to_string());
+                .map(|s| (s.unlock_hotkey.clone(), s.ui_locale.clone()))
+                .unwrap_or_else(|_| ("Ctrl+Alt+L".to_string(), "system".to_string()));
 
             app.manage(app_state);
 
@@ -68,7 +68,7 @@ pub fn run() {
             platform::start_media_monitor(engine, ignored_apps_provider);
 
             // Set up system tray and global click-through unlock shortcut.
-            tray::setup_tray_and_shortcuts(app.handle(), &initial_hotkey);
+            tray::setup_tray_and_shortcuts(app.handle(), &initial_hotkey, &initial_locale);
 
             Ok(())
         })

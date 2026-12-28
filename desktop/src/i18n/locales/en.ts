@@ -1,0 +1,227 @@
+/**
+ * Canonical English UI message catalog for LyricsAnywhere Desktop.
+ *
+ * Every other locale file MUST implement `MessageCatalog` so TypeScript enforces
+ * 100% key parity across Simplified Chinese (`zh-CN`), Japanese (`ja`), and English (`en`).
+ */
+
+export const en = {
+  // App & Navigation
+  "app.name": "LyricsAnywhere",
+  "nav.ariaLabel": "Main navigation",
+  "nav.lyrics": "Lyrics & AI Explainer",
+  "nav.appearance": "Overlay & Appearance",
+  "nav.network": "Proxy & AI Services",
+  "nav.assets": "Assets & Storage",
+
+  // Sidebar quick actions
+  "sidebar.lockOverlay": "Lock Overlay",
+  "sidebar.unlockOverlay": "Unlock Overlay",
+  "sidebar.hideOverlay": "Hide Overlay",
+  "sidebar.showOverlay": "Show Overlay",
+  "sidebar.quit": "Quit LyricsAnywhere",
+  "sidebar.quitTitle":
+    "Exit LyricsAnywhere completely (closes both Main window and Floating Overlay)",
+  "sidebar.mockPlayPause": "Mock Play/Pause",
+  "sidebar.mockNextTrack": "Mock Next Track",
+
+  // Common actions & states
+  "common.dismiss": "Dismiss",
+  "common.cancel": "Cancel",
+  "common.save": "Save",
+  "common.search": "Search",
+  "common.searching": "Searching...",
+  "common.working": "Working...",
+  "common.default": "Default",
+  "common.synced": "Synced",
+  "common.plain": "Plain",
+
+  // Lyrics & Manual Search panel
+  "lyrics.noActiveTrack": "No Active Track",
+  "lyrics.startPlayingHint":
+    "Start playing a track on your system (Spotify, Edge, Apple Music, etc.)",
+  "lyrics.offsetEarlier": "-200ms",
+  "lyrics.offsetLater": "+200ms",
+  "lyrics.offsetMs": "{ms}ms",
+  "lyrics.refetch": "Refetch",
+  "lyrics.manualSearchPlaceholder": "Manual lyrics search keyword...",
+  "lyrics.emptyHint":
+    "Click any lyric line once loaded to inspect vocabulary and grammar.",
+
+  // AI Explainer panel
+  "explainer.title": "AI Line Explainer",
+  "explainer.literal": "Literal",
+  "explainer.idiomatic": "Idiomatic",
+  "explainer.vocabulary": "Vocabulary",
+  "explainer.grammar": "Grammar",
+  "explainer.culturalNote": "Cultural Note",
+  "explainer.emptyHint":
+    "Select any lyric line on the left to trigger on-demand LLM analysis.",
+
+  // Appearance & Window Behavior tab
+  "appearance.title": "Floating Overlay Appearance",
+  "appearance.uiLanguage": "Interface Language",
+  "appearance.uiLanguage.system": "Follow System",
+  "appearance.uiLanguage.zhCN": "简体中文",
+  "appearance.uiLanguage.ja": "日本語",
+  "appearance.uiLanguage.en": "English",
+  "appearance.uiLanguageHint":
+    "Controls menus, buttons, and system tray labels independently of lyrics translation language.",
+  "appearance.showFurigana": "Show Japanese Furigana (Ruby)",
+  "appearance.showRomaji": "Show Romaji",
+  "appearance.showTranslation": "Show Translation",
+  "appearance.autoHideWhenPaused": "Auto-hide overlay when paused or stopped",
+  "appearance.fontSize": "Font Size ({size}px)",
+  "appearance.backgroundOpacity": "Background Opacity ({percent}%)",
+  "appearance.unlockHotkey": "Global Unlock Shortcut (current: {hotkey})",
+  "appearance.closeBehavior": "Main Window Close Button Behavior",
+  "appearance.closeBehavior.hideToTray":
+    "Minimize to System Tray (keep floating lyrics)",
+  "appearance.closeBehavior.quit": "Quit Application Completely",
+
+  // Network, Annotator, LLM & Translator tab
+  "network.proxyTitle": "Global Network Proxy",
+  "network.proxyMode": "Proxy Mode",
+  "network.proxyMode.system": "System Proxy",
+  "network.proxyMode.direct": "Direct (No Proxy)",
+  "network.proxyMode.custom": "Custom Proxy",
+  "network.proxyScheme.http": "HTTP (HTTP/HTTPS traffic — v2rayN / Clash)",
+  "network.proxyScheme.socks5": "SOCKS5 (SOCKS5h — v2rayN / Clash)",
+  "network.proxyScheme.https": "HTTPS (TLS-encrypted proxy server)",
+  "network.proxyTip":
+    "Tip: Local proxy apps on 127.0.0.1 (e.g. v2rayN, Clash) use HTTP or SOCKS5 even when accessing HTTPS websites. Only choose HTTPS if the proxy server itself requires TLS.",
+  "network.saveProxy": "Save Proxy",
+  "network.testConnectivity": "Test Connectivity",
+  "network.testingProxy": "Applying proxy and testing connectivity...",
+  "network.connectedIn": "Connected to lrclib.net in {ms} ms",
+  "network.invalidProxy": "Invalid proxy config: {error}",
+  "network.probeFailed": "Probe failed: {error}",
+
+  "network.annotatorTitle": "Japanese Annotator",
+  "network.romajiStyle": "Romaji Style",
+  "network.romajiStyle.hepburn": "Modified Hepburn",
+  "network.romajiStyle.kunrei": "Kunrei-shiki",
+  "network.enableLlmRefinement":
+    "Enable LLM Ateji (artistic reading) refinement",
+  "network.applyAnnotator": "Apply Annotator Settings",
+
+  "network.llmTitle": "LLM Profile (Line Explainer & LLM Batch Translation)",
+  "network.llmProtocol": "Protocol",
+  "network.llmProtocol.openAi":
+    "OpenAI Compatible (ChatGPT / DeepSeek / Ollama)",
+  "network.llmProtocol.gemini": "Google Gemini Native",
+  "network.llmProtocol.anthropic": "Anthropic Messages",
+  "network.baseUrl": "Base URL",
+  "network.model": "Model",
+  "network.apiKey": "API Key",
+  "network.apiKeyStored": "Stored: {masked}",
+  "network.apiKeyKeepPlaceholder": "Leave blank to keep stored key",
+  "network.apiKeyEnterPlaceholder": "Enter API key",
+  "network.saveLlm": "Save LLM Profile",
+
+  "network.translatorTitle": "Translation Provider",
+  "network.translatorProvider": "Provider",
+  "network.translator.none": "Disabled",
+  "network.translator.llmBatch":
+    "LLM Whole-Song Batch (uses Default LLM Profile)",
+  "network.translator.azure": "Azure AI Translator",
+  "network.translator.google": "Google Cloud Translation",
+  "network.translator.deepL": "DeepL API",
+  "network.targetLang": "Target Language",
+  "network.azureRegion": "Azure Region",
+  "network.translatorApiKey": "Translator API Key",
+  "network.storedInKeychain": "Stored in Keychain",
+  "network.saveTranslator": "Save Translator",
+
+  // Assets & Storage tab
+  "assets.autoTitle": "Automatic Dictionary Management",
+  "assets.autoDesc":
+    "Dictionaries are loaded automatically when a Japanese song needs Furigana, cached for instant replay, and released from memory once idle.",
+  "assets.autoLoadToggle":
+    "Automatically load dictionary for Japanese songs (Recommended)",
+  "assets.idleUnloadLabel": "Auto-release dictionary memory when idle",
+  "assets.idleUnload.60": "After 1 minute",
+  "assets.idleUnload.300": "After 5 minutes (Recommended)",
+  "assets.idleUnload.900": "After 15 minutes",
+  "assets.idleUnload.0": "Keep in memory (Never auto-unload)",
+  "assets.dictionariesTitle": "Japanese Dictionaries",
+  "assets.status.loaded": "Active in memory",
+  "assets.status.installed": "Ready on disk (auto-loads on demand)",
+  "assets.status.loading": "Loading...",
+  "assets.status.verifying": "Extracting & verifying...",
+  "assets.status.downloading": "Downloading...",
+  "assets.status.failed": "Failed: {reason}",
+  "assets.status.notInstalled": "Not installed",
+  "assets.downloadProgress": "Downloading: {downloaded}{total} ({speed}/s)",
+  "assets.downloadBtn": "Download ({size})",
+  "assets.setDefaultBtn": "Set as Default",
+  "assets.uninstallBtn": "Uninstall",
+  "assets.advancedSummary": "Advanced manual memory controls",
+  "assets.preloadBtn": "Preload {id}",
+  "assets.releaseBtn": "Release {id} from RAM",
+  "assets.storageTitle": "Storage Breakdown",
+  "assets.storageCache": "Cache (cache.db)",
+  "assets.storageUserdata": "User Data (userdata.db)",
+  "assets.storageAssets": "Assets (assets_dir)",
+  "assets.clearCacheBtn": "Clear Disposable Cache",
+
+  // Built-in dictionary catalog localization
+  "asset.ja-ipadic-v1.name": "Japanese Dictionary (IPADIC Compact)",
+  "asset.ja-ipadic-v1.desc":
+    "Lightweight MeCab IPADIC dictionary (~12 MB) for fast offline Furigana and Romaji on desktop and mobile.",
+  "asset.ja-unidic-cwj-v1.name": "Japanese Dictionary (UniDic CWJ)",
+  "asset.ja-unidic-cwj-v1.desc":
+    "Modern UniDic dictionary with stronger coverage of contemporary Japanese and colloquial song lyrics.",
+
+  // Status banner notifications
+  "banner.manualSearchFailed": "Manual search failed: {error}",
+  "banner.selectedLyrics": "Selected lyrics: {title} ({artist})",
+  "banner.bindLyricsFailed": "Failed to bind lyrics: {error}",
+  "banner.proxySaved": "Network proxy updated and persisted.",
+  "banner.annotatorSaved": "Japanese dictionary & annotator settings applied.",
+  "banner.llmSaved":
+    "LLM profile saved (API key stored in OS Credential Manager).",
+  "banner.translatorSaved": "Translation provider saved.",
+  "banner.cacheCleared": "Cleared {scope} cache.",
+  "banner.actionCompleted": "{action} completed.",
+  "banner.actionFailed": "{action} failed: {error}",
+  "banner.actionDownload": "Download {name}",
+  "banner.actionCancelDownload": "Cancel {name}",
+  "banner.actionSetDefault": "Set {name} as default",
+  "banner.actionUninstall": "Uninstall {name}",
+  "banner.actionLoad": "Load {name}",
+  "banner.actionRelease": "Release {name}",
+
+  // Overlay window
+  "overlay.waitingMedia": "Waiting for media playback...",
+  "overlay.earlierTitle": "Lyrics earlier (-200ms)",
+  "overlay.laterTitle": "Lyrics later (+200ms)",
+  "overlay.lock": "Lock",
+  "overlay.lockTitle": "Lock overlay ({hotkey} to unlock)",
+  "overlay.settings": "Settings",
+  "overlay.searchingLyrics": "Searching lyrics...",
+  "overlay.ready": "LyricsAnywhere Ready",
+  "overlay.mockMode": "Mock Mode",
+  "overlay.mockPlay": "Play",
+  "overlay.mockPause": "Pause",
+  "overlay.mockNext": "Next Track",
+  "overlay.mockRapidSkip": "Rapid Skip (250ms)",
+
+  // CoreError codes
+  "error.INVALID_CONFIG": "Invalid configuration",
+  "error.STORAGE_ERROR": "Local storage error",
+  "error.NETWORK_ERROR": "Network request failed",
+  "error.PROXY_ERROR": "Failed to connect through configured proxy server",
+  "error.PROVIDER_ERROR": "Upstream provider returned an error",
+  "error.RATE_LIMITED": "Rate limited by upstream service",
+  "error.UNAUTHORIZED": "Authentication failed (check API key)",
+  "error.LYRICS_NOT_FOUND": "No matching lyrics found for this track",
+  "error.LYRICS_PARSE_ERROR": "Failed to parse lyrics content",
+  "error.ASSET_ERROR": "Asset operation failed",
+  "error.DICTIONARY_NOT_READY": "Japanese dictionary is not ready yet",
+  "error.CANCELLED": "Operation cancelled",
+  "error.INTERNAL_ERROR": "Internal error",
+} as const;
+
+export type MessageKey = keyof typeof en;
+export type MessageCatalog = Record<MessageKey, string>;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getDesktopBridge } from "../../bridge/client";
+  import { i18n } from "../../i18n/index.svelte";
   import { assetsStore } from "../../state/assets.svelte";
   import { explainerStore } from "../../state/explainer.svelte";
   import { overlayStore } from "../../state/overlay.svelte";
@@ -15,10 +16,11 @@
     TranslatorConfig,
   } from "../../types/core";
   import type {
-  CloseBehavior,
-  CoreSettingsView,
-  DesktopUiSettings,
-} from "../../types/desktop";
+    CloseBehavior,
+    CoreSettingsView,
+    DesktopUiSettings,
+    UiLocalePreference,
+  } from "../../types/desktop";
 
   type TabId = "lyrics" | "appearance" | "network" | "assets";
   type TranslatorMode = "none" | "llmBatch" | "azure" | "google" | "deepL";
@@ -200,7 +202,7 @@
         artist: playbackStore.activeTrack?.artist,
       });
     } catch (err) {
-      statusBanner = `Manual search failed: ${(err as CoreError).message ?? String(err)}`;
+      statusBanner = i18n.t("banner.manualSearchFailed", { error: i18n.tError(err) });
     } finally {
       isSearching = false;
     }
@@ -215,14 +217,20 @@
         candidate.candidateId,
       );
       searchCandidates = [];
-      statusBanner = `Selected lyrics: ${candidate.title} (${candidate.artist})`;
+      statusBanner = i18n.t("banner.selectedLyrics", {
+        title: candidate.title,
+        artist: candidate.artist,
+      });
     } catch (err) {
-      statusBanner = `Failed to bind lyrics: ${(err as CoreError).message ?? String(err)}`;
+      statusBanner = i18n.t("banner.bindLyricsFailed", { error: i18n.tError(err) });
     }
   }
 
   async function saveUiPatch(patch: Partial<DesktopUiSettings>): Promise<void> {
     const next: DesktopUiSettings = { ...overlayStore.uiSettings, ...patch };
+    if (patch.uiLocale) {
+      i18n.setPreference(patch.uiLocale);
+    }
     await bridge.updateUiSettings(next);
   }
 
@@ -250,27 +258,23 @@
     try {
       await bridge.updateNetworkConfig(nextCfg);
       hydrateSettingsForm(await bridge.getCoreSettingsView());
-      statusBanner = "Network proxy updated and persisted.";
+      statusBanner = i18n.t("banner.proxySaved");
       return true;
     } catch (err) {
-      const coreErr = err as CoreError;
-      const detail = coreErr.detail ? ` (${coreErr.detail})` : "";
-      connectivityMsg = `Invalid proxy config: ${coreErr.message ?? String(err)}${detail}`;
+      connectivityMsg = i18n.t("network.invalidProxy", { error: i18n.tError(err) });
       return false;
     }
   }
 
   async function probeProxy(): Promise<void> {
-    connectivityMsg = "Applying proxy and testing connectivity...";
+    connectivityMsg = i18n.t("network.testingProxy");
     const saved = await saveProxy();
     if (!saved) return;
     try {
       const latency = await bridge.testConnectivity("https://lrclib.net");
-      connectivityMsg = `Connected to lrclib.net in ${latency} ms`;
+      connectivityMsg = i18n.t("network.connectedIn", { ms: latency });
     } catch (err) {
-      const coreErr = err as CoreError;
-      const detail = coreErr.detail ? ` — ${coreErr.detail}` : "";
-      connectivityMsg = `Probe failed: ${coreErr.message ?? String(err)}${detail}`;
+      connectivityMsg = i18n.t("network.probeFailed", { error: i18n.tError(err) });
     }
   }
 
@@ -298,7 +302,7 @@
       idleUnloadSecs: Number(nextIdle),
     });
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = "Japanese dictionary & annotator settings applied.";
+    statusBanner = i18n.t("banner.annotatorSaved");
   }
 
   async function saveLlmProfile(): Promise<void> {
@@ -319,7 +323,7 @@
     );
     llmApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = "LLM profile saved (API key stored in OS Credential Manager).";
+    statusBanner = i18n.t("banner.llmSaved");
   }
 
   async function saveTranslator(): Promise<void> {
@@ -351,13 +355,13 @@
     await bridge.saveActiveTranslator(config, targetLang.trim() || "zh-CN");
     translatorApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
-    statusBanner = "Translation provider saved.";
+    statusBanner = i18n.t("banner.translatorSaved");
   }
 
   async function handleClearCache(scope: CacheScope): Promise<void> {
     await bridge.clearCache(scope);
     assetsStore.setStorageStats(await bridge.getStorageStats());
-    statusBanner = `Cleared ${scope} cache.`;
+    statusBanner = i18n.t("banner.cacheCleared", { scope });
   }
 
   async function runAssetAction(
@@ -367,11 +371,12 @@
     try {
       await action();
       assetsStore.setStorageStats(await bridge.getStorageStats());
-      statusBanner = `${label} completed.`;
+      statusBanner = i18n.t("banner.actionCompleted", { action: label });
     } catch (err) {
-      const coreErr = err as CoreError;
-      const detail = coreErr.detail ? ` — ${coreErr.detail}` : "";
-      statusBanner = `${label} failed: ${coreErr.message ?? String(err)}${detail}`;
+      statusBanner = i18n.t("banner.actionFailed", {
+        action: label,
+        error: i18n.tError(err),
+      });
     }
   }
 </script>
@@ -379,40 +384,40 @@
 <div class="dashboard">
   <aside class="sidebar">
     <div class="brand">
-      <h1>LyricsAnywhere</h1>
+      <h1>{i18n.t("app.name")}</h1>
       <span class="badge">
         {overlayStore.capabilities.platform.toUpperCase()} · {bridge.isMock ? "MOCK" : "TAURI"}
       </span>
     </div>
 
-    <nav class="nav-list" aria-label="Main navigation">
+    <nav class="nav-list" aria-label={i18n.t("nav.ariaLabel")}>
       <button
         type="button"
         class={["nav-item", { active: activeTab === "lyrics" }]}
         onclick={() => (activeTab = "lyrics")}
       >
-        Lyrics & AI Explainer
+        {i18n.t("nav.lyrics")}
       </button>
       <button
         type="button"
         class={["nav-item", { active: activeTab === "appearance" }]}
         onclick={() => (activeTab = "appearance")}
       >
-        Overlay Style
+        {i18n.t("nav.appearance")}
       </button>
       <button
         type="button"
         class={["nav-item", { active: activeTab === "network" }]}
         onclick={() => (activeTab = "network")}
       >
-        Proxy & AI Services
+        {i18n.t("nav.network")}
       </button>
       <button
         type="button"
         class={["nav-item", { active: activeTab === "assets" }]}
         onclick={() => (activeTab = "assets")}
       >
-        Assets & Storage
+        {i18n.t("nav.assets")}
       </button>
     </nav>
 
@@ -422,22 +427,26 @@
         class="btn-secondary"
         onclick={() => void bridge.setOverlayLocked(!overlayStore.windowState.locked)}
       >
-        {overlayStore.windowState.locked ? "Unlock Overlay" : "Lock Overlay"}
+        {overlayStore.windowState.locked
+          ? i18n.t("sidebar.unlockOverlay")
+          : i18n.t("sidebar.lockOverlay")}
       </button>
       <button
         type="button"
         class="btn-secondary"
         onclick={() => void bridge.setOverlayVisible(!overlayStore.windowState.visible)}
       >
-        {overlayStore.windowState.visible ? "Hide Overlay" : "Show Overlay"}
+        {overlayStore.windowState.visible
+          ? i18n.t("sidebar.hideOverlay")
+          : i18n.t("sidebar.showOverlay")}
       </button>
       <button
         type="button"
         class="btn-danger"
-        title="Exit LyricsAnywhere completely (closes both Main window and Floating Overlay)"
+        title={i18n.t("sidebar.quitTitle")}
         onclick={() => void bridge.quitApp()}
       >
-        Quit LyricsAnywhere
+        {i18n.t("sidebar.quit")}
       </button>
       {#if bridge.isMock && bridge.mockControls}
         <button
@@ -445,14 +454,14 @@
           class="btn-secondary"
           onclick={() => bridge.mockControls?.togglePlayPause()}
         >
-          Mock Play/Pause
+          {i18n.t("sidebar.mockPlayPause")}
         </button>
         <button
           type="button"
           class="btn-secondary"
           onclick={() => bridge.mockControls?.nextTrack()}
         >
-          Mock Next Track
+          {i18n.t("sidebar.mockNextTrack")}
         </button>
       {/if}
     </div>
@@ -463,7 +472,7 @@
       <div class="banner" role="status">
         <span>{statusBanner}</span>
         <button type="button" class="link-btn" onclick={() => (statusBanner = "")}>
-          Dismiss
+          {i18n.t("common.dismiss")}
         </button>
       </div>
     {/if}
@@ -473,9 +482,9 @@
         <div class="panel">
           <header class="panel-header">
             <div>
-              <h2>{playbackStore.activeTrack?.title ?? "No Active Track"}</h2>
+              <h2>{playbackStore.activeTrack?.title ?? i18n.t("lyrics.noActiveTrack")}</h2>
               <p class="muted">
-                {playbackStore.activeTrack?.artist ?? "Start playing a track on your system (Spotify, Edge, etc.)"}
+                {playbackStore.activeTrack?.artist ?? i18n.t("lyrics.startPlayingHint")}
               </p>
             </div>
             <div class="inline-actions">
@@ -484,17 +493,17 @@
                 class="btn-secondary"
                 onclick={() => void bridge.adjustOffset(-200)}
               >
-                -200ms
+                {i18n.t("lyrics.offsetEarlier")}
               </button>
               <span class="muted">
-                {playbackStore.syncSnapshot?.appliedOffsetMs ?? 0}ms
+                {i18n.t("lyrics.offsetMs", { ms: playbackStore.syncSnapshot?.appliedOffsetMs ?? 0 })}
               </span>
               <button
                 type="button"
                 class="btn-secondary"
                 onclick={() => void bridge.adjustOffset(200)}
               >
-                +200ms
+                {i18n.t("lyrics.offsetLater")}
               </button>
               {#if playbackStore.activeTrack}
                 <button
@@ -502,7 +511,7 @@
                   class="btn-secondary"
                   onclick={() => void bridge.refetchLyrics(true)}
                 >
-                  Refetch
+                  {i18n.t("lyrics.refetch")}
                 </button>
               {/if}
             </div>
@@ -513,7 +522,7 @@
               <input
                 type="text"
                 bind:value={searchKeyword}
-                placeholder="Manual lyrics search keyword..."
+                placeholder={i18n.t("lyrics.manualSearchPlaceholder")}
               />
               <button
                 type="button"
@@ -521,7 +530,7 @@
                 disabled={isSearching}
                 onclick={() => void runManualSearch()}
               >
-                {isSearching ? "Searching..." : "Search"}
+                {isSearching ? i18n.t("common.searching") : i18n.t("common.search")}
               </button>
             </div>
           {/if}
@@ -536,7 +545,9 @@
                 >
                   <span class="lyric-main">
                     {cand.title} — {cand.artist}
-                    <span class="badge">{cand.isSynced ? "Synced" : "Plain"}</span>
+                    <span class="badge">
+                      {cand.isSynced ? i18n.t("common.synced") : i18n.t("common.plain")}
+                    </span>
                   </span>
                   <span class="lyric-sub">{cand.album ?? cand.sourceProvider}</span>
                 </button>
@@ -565,33 +576,39 @@
               {/each}
             </ul>
           {:else}
-            <p class="muted">Click any lyric line once loaded to inspect vocabulary and grammar.</p>
+            <p class="muted">{i18n.t("lyrics.emptyHint")}</p>
           {/if}
         </div>
 
         <div class="panel">
           <header class="panel-header">
-            <h2>AI Line Explainer</h2>
+            <h2>{i18n.t("explainer.title")}</h2>
             {#if explainerStore.isStreaming && explainerStore.activeRequestId}
               <button
                 type="button"
                 class="btn-secondary"
                 onclick={() => void bridge.cancelExplain(explainerStore.activeRequestId!)}
               >
-                Cancel
+                {i18n.t("common.cancel")}
               </button>
             {/if}
           </header>
 
           {#if explainerStore.error}
-            <p class="error-text">{explainerStore.error.message}</p>
+            <p class="error-text">{i18n.tError(explainerStore.error)}</p>
           {:else if explainerStore.explanation}
             <div class="explain-card">
-              <p><strong>Literal:</strong> {explainerStore.explanation.literalTranslation}</p>
-              <p><strong>Idiomatic:</strong> {explainerStore.explanation.idiomaticTranslation}</p>
+              <p>
+                <strong>{i18n.t("explainer.literal")}:</strong>
+                {explainerStore.explanation.literalTranslation}
+              </p>
+              <p>
+                <strong>{i18n.t("explainer.idiomatic")}:</strong>
+                {explainerStore.explanation.idiomaticTranslation}
+              </p>
 
               {#if explainerStore.explanation.vocabulary.length > 0}
-                <h3>Vocabulary</h3>
+                <h3>{i18n.t("explainer.vocabulary")}</h3>
                 <ul>
                   {#each explainerStore.explanation.vocabulary as item (item.surface)}
                     <li>
@@ -602,7 +619,7 @@
               {/if}
 
               {#if explainerStore.explanation.grammarPoints.length > 0}
-                <h3>Grammar</h3>
+                <h3>{i18n.t("explainer.grammar")}</h3>
                 <ul>
                   {#each explainerStore.explanation.grammarPoints as gp (gp.pattern)}
                     <li>
@@ -615,24 +632,45 @@
                   {/each}
                 </ul>
               {/if}
+
+              {#if explainerStore.explanation.culturalNote}
+                <h3>{i18n.t("explainer.culturalNote")}</h3>
+                <p>{explainerStore.explanation.culturalNote}</p>
+              {/if}
             </div>
           {:else if explainerStore.streamingMarkdown}
             <pre class="stream-box">{explainerStore.streamingMarkdown}</pre>
           {:else}
-            <p class="muted">Select any lyric line on the left to trigger on-demand LLM analysis.</p>
+            <p class="muted">{i18n.t("explainer.emptyHint")}</p>
           {/if}
         </div>
       </section>
     {:else if activeTab === "appearance"}
       <section class="panel form-stack">
-        <h2>Floating Overlay Appearance</h2>
+        <h2>{i18n.t("appearance.title")}</h2>
+        <label class="field">
+          <span>{i18n.t("appearance.uiLanguage")}</span>
+          <select
+            value={overlayStore.uiSettings.uiLocale}
+            onchange={(e) =>
+              void saveUiPatch({
+                uiLocale: e.currentTarget.value as UiLocalePreference,
+              })}
+          >
+            <option value="system">{i18n.t("appearance.uiLanguage.system")}</option>
+            <option value="zh-CN">{i18n.t("appearance.uiLanguage.zhCN")}</option>
+            <option value="ja">{i18n.t("appearance.uiLanguage.ja")}</option>
+            <option value="en">{i18n.t("appearance.uiLanguage.en")}</option>
+          </select>
+          <span class="muted">{i18n.t("appearance.uiLanguageHint")}</span>
+        </label>
         <label class="checkbox-row">
           <input
             type="checkbox"
             checked={overlayStore.uiSettings.showFurigana}
             onchange={(e) => void saveUiPatch({ showFurigana: e.currentTarget.checked })}
           />
-          <span>Show Japanese Furigana (Ruby)</span>
+          <span>{i18n.t("appearance.showFurigana")}</span>
         </label>
         <label class="checkbox-row">
           <input
@@ -640,7 +678,7 @@
             checked={overlayStore.uiSettings.showRomaji}
             onchange={(e) => void saveUiPatch({ showRomaji: e.currentTarget.checked })}
           />
-          <span>Show Romaji</span>
+          <span>{i18n.t("appearance.showRomaji")}</span>
         </label>
         <label class="checkbox-row">
           <input
@@ -648,7 +686,7 @@
             checked={overlayStore.uiSettings.showTranslation}
             onchange={(e) => void saveUiPatch({ showTranslation: e.currentTarget.checked })}
           />
-          <span>Show Translation</span>
+          <span>{i18n.t("appearance.showTranslation")}</span>
         </label>
         <label class="checkbox-row">
           <input
@@ -656,10 +694,10 @@
             checked={overlayStore.uiSettings.autoHideWhenPaused}
             onchange={(e) => void saveUiPatch({ autoHideWhenPaused: e.currentTarget.checked })}
           />
-          <span>Auto-hide overlay when paused or stopped</span>
+          <span>{i18n.t("appearance.autoHideWhenPaused")}</span>
         </label>
         <label class="field">
-          <span>Font Size ({overlayStore.uiSettings.fontSizePx}px)</span>
+          <span>{i18n.t("appearance.fontSize", { size: overlayStore.uiSettings.fontSizePx })}</span>
           <input
             type="range"
             min="18"
@@ -669,7 +707,11 @@
           />
         </label>
         <label class="field">
-          <span>Background Opacity ({Math.round(overlayStore.uiSettings.backgroundOpacity * 100)}%)</span>
+          <span>
+            {i18n.t("appearance.backgroundOpacity", {
+              percent: Math.round(overlayStore.uiSettings.backgroundOpacity * 100),
+            })}
+          </span>
           <input
             type="range"
             min="0"
@@ -680,7 +722,9 @@
           />
         </label>
         <label class="field">
-          <span>Global Unlock Shortcut (current: {overlayStore.uiSettings.unlockHotkey})</span>
+          <span>
+            {i18n.t("appearance.unlockHotkey", { hotkey: overlayStore.uiSettings.unlockHotkey })}
+          </span>
           <input
             type="text"
             value={overlayStore.uiSettings.unlockHotkey}
@@ -689,7 +733,7 @@
           />
         </label>
         <label class="field">
-          <span>Main Window Close Button Behavior</span>
+          <span>{i18n.t("appearance.closeBehavior")}</span>
           <select
             value={overlayStore.uiSettings.closeBehavior}
             onchange={(e) =>
@@ -697,44 +741,42 @@
                 closeBehavior: e.currentTarget.value as CloseBehavior,
               })}
           >
-            <option value="hideToTray">Minimize to System Tray (keep floating lyrics)</option>
-            <option value="quit">Quit Application Completely</option>
+            <option value="hideToTray">{i18n.t("appearance.closeBehavior.hideToTray")}</option>
+            <option value="quit">{i18n.t("appearance.closeBehavior.quit")}</option>
           </select>
         </label>
       </section>
     {:else if activeTab === "network"}
       <section class="panel form-stack">
-        <h2>Global Network Proxy</h2>
+        <h2>{i18n.t("network.proxyTitle")}</h2>
         <label class="field">
-          <span>Proxy Mode</span>
+          <span>{i18n.t("network.proxyMode")}</span>
           <select bind:value={proxyMode}>
-            <option value="system">System Proxy</option>
-            <option value="direct">Direct (No Proxy)</option>
-            <option value="custom">Custom Proxy</option>
+            <option value="system">{i18n.t("network.proxyMode.system")}</option>
+            <option value="direct">{i18n.t("network.proxyMode.direct")}</option>
+            <option value="custom">{i18n.t("network.proxyMode.custom")}</option>
           </select>
         </label>
 
         {#if proxyMode === "custom"}
           <div class="inline-actions">
             <select bind:value={proxyScheme}>
-              <option value="http">HTTP (HTTP/HTTPS traffic — v2rayN / Clash)</option>
-              <option value="socks5">SOCKS5 (SOCKS5h — v2rayN / Clash)</option>
-              <option value="https">HTTPS (TLS-encrypted proxy server)</option>
+              <option value="http">{i18n.t("network.proxyScheme.http")}</option>
+              <option value="socks5">{i18n.t("network.proxyScheme.socks5")}</option>
+              <option value="https">{i18n.t("network.proxyScheme.https")}</option>
             </select>
             <input type="text" bind:value={proxyHost} placeholder="127.0.0.1" />
             <input type="number" bind:value={proxyPort} min="1" max="65535" />
           </div>
-          <p class="muted">
-            Tip: Local proxy apps on 127.0.0.1 (e.g. v2rayN, Clash) use HTTP or SOCKS5 even when accessing HTTPS websites. Only choose HTTPS if the proxy server itself requires TLS.
-          </p>
+          <p class="muted">{i18n.t("network.proxyTip")}</p>
         {/if}
 
         <div class="inline-actions">
           <button type="button" class="btn-primary" onclick={() => void saveProxy()}>
-            Save Proxy
+            {i18n.t("network.saveProxy")}
           </button>
           <button type="button" class="btn-secondary" onclick={() => void probeProxy()}>
-            Test Connectivity
+            {i18n.t("network.testConnectivity")}
           </button>
           {#if connectivityMsg}
             <span class="muted">{connectivityMsg}</span>
@@ -743,112 +785,114 @@
 
         <hr />
 
-        <h2>Japanese Annotator</h2>
+        <h2>{i18n.t("network.annotatorTitle")}</h2>
         <label class="field">
-          <span>Romaji Style</span>
+          <span>{i18n.t("network.romajiStyle")}</span>
           <select bind:value={romajiStyle}>
-            <option value="hepburn">Modified Hepburn</option>
-            <option value="kunrei">Kunrei-shiki</option>
+            <option value="hepburn">{i18n.t("network.romajiStyle.hepburn")}</option>
+            <option value="kunrei">{i18n.t("network.romajiStyle.kunrei")}</option>
           </select>
         </label>
         <label class="checkbox-row">
           <input type="checkbox" bind:checked={enableLlmRefinement} />
-          <span>Enable LLM Ateji (artistic reading) refinement</span>
+          <span>{i18n.t("network.enableLlmRefinement")}</span>
         </label>
         <div>
           <button type="button" class="btn-primary" onclick={() => void saveAnnotator()}>
-            Apply Annotator Settings
+            {i18n.t("network.applyAnnotator")}
           </button>
         </div>
 
         <hr />
 
-        <h2>LLM Profile (Line Explainer & LLM Batch Translation)</h2>
+        <h2>{i18n.t("network.llmTitle")}</h2>
         <label class="field">
-          <span>Protocol</span>
+          <span>{i18n.t("network.llmProtocol")}</span>
           <select bind:value={llmKind}>
-            <option value="openAiCompatible">OpenAI Compatible (ChatGPT / DeepSeek / Ollama)</option>
-            <option value="geminiNative">Google Gemini Native</option>
-            <option value="anthropic">Anthropic Messages</option>
+            <option value="openAiCompatible">{i18n.t("network.llmProtocol.openAi")}</option>
+            <option value="geminiNative">{i18n.t("network.llmProtocol.gemini")}</option>
+            <option value="anthropic">{i18n.t("network.llmProtocol.anthropic")}</option>
           </select>
         </label>
         <label class="field">
-          <span>Base URL</span>
+          <span>{i18n.t("network.baseUrl")}</span>
           <input type="text" bind:value={llmBaseUrl} placeholder="https://api.openai.com/v1" />
         </label>
         <label class="field">
-          <span>Model</span>
+          <span>{i18n.t("network.model")}</span>
           <input type="text" bind:value={llmModel} placeholder="gpt-4.1-mini / gemini-2.5-flash" />
         </label>
         <label class="field">
           <span>
-            API Key
+            {i18n.t("network.apiKey")}
             {#if llmKeyMasked}
-              <span class="badge">Stored: {llmKeyMasked}</span>
+              <span class="badge">{i18n.t("network.apiKeyStored", { masked: llmKeyMasked })}</span>
             {/if}
           </span>
           <input
             type="password"
             bind:value={llmApiKey}
-            placeholder={llmKeyMasked ? "Leave blank to keep stored key" : "Enter API key"}
+            placeholder={llmKeyMasked
+              ? i18n.t("network.apiKeyKeepPlaceholder")
+              : i18n.t("network.apiKeyEnterPlaceholder")}
           />
         </label>
         <div>
           <button type="button" class="btn-primary" onclick={() => void saveLlmProfile()}>
-            Save LLM Profile
+            {i18n.t("network.saveLlm")}
           </button>
         </div>
 
         <hr />
 
-        <h2>Translation Provider</h2>
+        <h2>{i18n.t("network.translatorTitle")}</h2>
         <label class="field">
-          <span>Provider</span>
+          <span>{i18n.t("network.translatorProvider")}</span>
           <select bind:value={translatorMode}>
-            <option value="none">Disabled</option>
-            <option value="llmBatch">LLM Whole-Song Batch (uses Default LLM Profile)</option>
-            <option value="azure">Azure AI Translator</option>
-            <option value="google">Google Cloud Translation</option>
-            <option value="deepL">DeepL API</option>
+            <option value="none">{i18n.t("network.translator.none")}</option>
+            <option value="llmBatch">{i18n.t("network.translator.llmBatch")}</option>
+            <option value="azure">{i18n.t("network.translator.azure")}</option>
+            <option value="google">{i18n.t("network.translator.google")}</option>
+            <option value="deepL">{i18n.t("network.translator.deepL")}</option>
           </select>
         </label>
         <label class="field">
-          <span>Target Language</span>
+          <span>{i18n.t("network.targetLang")}</span>
           <input type="text" bind:value={targetLang} placeholder="zh-CN" />
         </label>
         {#if translatorMode === "azure"}
           <label class="field">
-            <span>Azure Region</span>
+            <span>{i18n.t("network.azureRegion")}</span>
             <input type="text" bind:value={translatorRegion} placeholder="eastasia" />
           </label>
         {/if}
         {#if translatorMode === "azure" || translatorMode === "google" || translatorMode === "deepL"}
           <label class="field">
             <span>
-              Translator API Key
+              {i18n.t("network.translatorApiKey")}
               {#if translatorHasKey}
-                <span class="badge">Stored in Keychain</span>
+                <span class="badge">{i18n.t("network.storedInKeychain")}</span>
               {/if}
             </span>
             <input
               type="password"
               bind:value={translatorApiKey}
-              placeholder={translatorHasKey ? "Leave blank to keep stored key" : "Enter API key"}
+              placeholder={translatorHasKey
+                ? i18n.t("network.apiKeyKeepPlaceholder")
+                : i18n.t("network.apiKeyEnterPlaceholder")}
             />
           </label>
         {/if}
         <div>
           <button type="button" class="btn-primary" onclick={() => void saveTranslator()}>
-            Save Translator
+            {i18n.t("network.saveTranslator")}
           </button>
         </div>
       </section>
     {:else}
       <section class="panel form-stack">
-        <h2>Automatic Dictionary Management</h2>
-        <p class="muted">
-          Dictionaries are loaded automatically when a Japanese song needs Furigana, cached for instant replay, and released from memory once idle.
-        </p>
+        <h2>{i18n.t("assets.autoTitle")}</h2>
+        <p class="muted">{i18n.t("assets.autoDesc")}</p>
         <label class="checkbox-row">
           <input
             type="checkbox"
@@ -856,59 +900,61 @@
             onchange={(e) =>
               void saveAnnotator({ autoLoadOnJapaneseTrack: e.currentTarget.checked })}
           />
-          <span>Automatically load dictionary for Japanese songs (Recommended)</span>
+          <span>{i18n.t("assets.autoLoadToggle")}</span>
         </label>
         <label class="field">
-          <span>Auto-release dictionary memory when idle</span>
+          <span>{i18n.t("assets.idleUnloadLabel")}</span>
           <select
             value={idleUnloadSecs}
             onchange={(e) =>
               void saveAnnotator({ idleUnloadSecs: Number(e.currentTarget.value) })}
           >
-            <option value={60}>After 1 minute</option>
-            <option value={300}>After 5 minutes (Recommended)</option>
-            <option value={900}>After 15 minutes</option>
-            <option value={0}>Keep in memory (Never auto-unload)</option>
+            <option value={60}>{i18n.t("assets.idleUnload.60")}</option>
+            <option value={300}>{i18n.t("assets.idleUnload.300")}</option>
+            <option value={900}>{i18n.t("assets.idleUnload.900")}</option>
+            <option value={0}>{i18n.t("assets.idleUnload.0")}</option>
           </select>
         </label>
 
         <hr />
 
-        <h2>Japanese Dictionaries</h2>
+        <h2>{i18n.t("assets.dictionariesTitle")}</h2>
         {#each assetsStore.items as asset (asset.id)}
           <div class="asset-card">
             <div>
               <div class="inline-actions">
-                <strong>{asset.displayName}</strong>
+                <strong>{i18n.tAssetName(asset)}</strong>
                 {#if preferredDictionaryId === asset.id || (!preferredDictionaryId && asset.id === "ja-ipadic-v1" && (asset.state.status === "installed" || asset.state.status === "loaded"))}
-                  <span class="badge">Default</span>
+                  <span class="badge">{i18n.t("common.default")}</span>
                 {/if}
               </div>
-              <p class="muted">{asset.description}</p>
+              <p class="muted">{i18n.tAssetDescription(asset)}</p>
               <span class="badge">
                 {#if asset.state.status === "loaded"}
-                  Active in memory
+                  {i18n.t("assets.status.loaded")}
                 {:else if asset.state.status === "installed"}
-                  Ready on disk (auto-loads on demand)
+                  {i18n.t("assets.status.installed")}
                 {:else if asset.state.status === "loading"}
-                  Loading...
+                  {i18n.t("assets.status.loading")}
                 {:else if asset.state.status === "verifying"}
-                  Extracting & verifying...
+                  {i18n.t("assets.status.verifying")}
                 {:else if asset.state.status === "downloading"}
-                  Downloading...
+                  {i18n.t("assets.status.downloading")}
                 {:else if asset.state.status === "failed"}
-                  Failed: {asset.state.reason}
+                  {i18n.t("assets.status.failed", { reason: asset.state.reason })}
                 {:else}
-                  Not installed
+                  {i18n.t("assets.status.notInstalled")}
                 {/if}
               </span>
               {#if assetsStore.progressById[asset.id]}
                 <p class="muted">
-                  Downloading: {formatBytes(assetsStore.progressById[asset.id].downloadedBytes)}
-                  {#if assetsStore.progressById[asset.id].totalBytes}
-                    / {formatBytes(assetsStore.progressById[asset.id].totalBytes!)}
-                  {/if}
-                  ({formatBytes(assetsStore.progressById[asset.id].speedBps)}/s)
+                  {i18n.t("assets.downloadProgress", {
+                    downloaded: formatBytes(assetsStore.progressById[asset.id].downloadedBytes),
+                    total: assetsStore.progressById[asset.id].totalBytes
+                      ? ` / ${formatBytes(assetsStore.progressById[asset.id].totalBytes!)}`
+                      : "",
+                    speed: formatBytes(assetsStore.progressById[asset.id].speedBps),
+                  })}
                 </p>
               {/if}
             </div>
@@ -918,47 +964,51 @@
                   type="button"
                   class="btn-primary"
                   onclick={() =>
-                    void runAssetAction(`Download ${asset.displayName}`, () =>
-                      bridge.downloadAsset(asset.id),
+                    void runAssetAction(
+                      i18n.t("banner.actionDownload", { name: i18n.tAssetName(asset) }),
+                      () => bridge.downloadAsset(asset.id),
                     )}
                 >
-                  Download ({formatBytes(asset.expectedBytes)})
+                  {i18n.t("assets.downloadBtn", { size: formatBytes(asset.expectedBytes) })}
                 </button>
               {:else if asset.state.status === "downloading"}
                 <button
                   type="button"
                   class="btn-secondary"
                   onclick={() =>
-                    void runAssetAction(`Cancel ${asset.displayName}`, () =>
-                      bridge.cancelAssetDownload(asset.id),
+                    void runAssetAction(
+                      i18n.t("banner.actionCancelDownload", { name: i18n.tAssetName(asset) }),
+                      () => bridge.cancelAssetDownload(asset.id),
                     )}
                 >
-                  Cancel
+                  {i18n.t("common.cancel")}
                 </button>
               {:else if asset.state.status === "verifying" || asset.state.status === "loading"}
-                <span class="muted">Working...</span>
+                <span class="muted">{i18n.t("common.working")}</span>
               {:else if asset.state.status === "installed" || asset.state.status === "loaded"}
                 {#if preferredDictionaryId !== asset.id}
                   <button
                     type="button"
                     class="btn-primary"
                     onclick={() =>
-                      void runAssetAction(`Set ${asset.displayName} as default`, () =>
-                        saveAnnotator({ preferredDictionaryId: asset.id }),
+                      void runAssetAction(
+                        i18n.t("banner.actionSetDefault", { name: i18n.tAssetName(asset) }),
+                        () => saveAnnotator({ preferredDictionaryId: asset.id }),
                       )}
                   >
-                    Set as Default
+                    {i18n.t("assets.setDefaultBtn")}
                   </button>
                 {/if}
                 <button
                   type="button"
                   class="btn-secondary"
                   onclick={() =>
-                    void runAssetAction(`Uninstall ${asset.displayName}`, () =>
-                      bridge.uninstallAsset(asset.id),
+                    void runAssetAction(
+                      i18n.t("banner.actionUninstall", { name: i18n.tAssetName(asset) }),
+                      () => bridge.uninstallAsset(asset.id),
                     )}
                 >
-                  Uninstall
+                  {i18n.t("assets.uninstallBtn")}
                 </button>
               {/if}
             </div>
@@ -966,7 +1016,7 @@
         {/each}
 
         <details class="advanced-box">
-          <summary class="muted">Advanced manual memory controls</summary>
+          <summary class="muted">{i18n.t("assets.advancedSummary")}</summary>
           <div class="inline-actions" style:margin-top="0.6rem">
             {#each assetsStore.items as asset (asset.id)}
               {#if asset.state.status === "installed"}
@@ -974,22 +1024,24 @@
                   type="button"
                   class="btn-secondary"
                   onclick={() =>
-                    void runAssetAction(`Load ${asset.displayName}`, () =>
-                      bridge.loadAsset(asset.id),
+                    void runAssetAction(
+                      i18n.t("banner.actionLoad", { name: i18n.tAssetName(asset) }),
+                      () => bridge.loadAsset(asset.id),
                     )}
                 >
-                  Preload {asset.id}
+                  {i18n.t("assets.preloadBtn", { id: asset.id })}
                 </button>
               {:else if asset.state.status === "loaded"}
                 <button
                   type="button"
                   class="btn-secondary"
                   onclick={() =>
-                    void runAssetAction(`Release ${asset.displayName}`, () =>
-                      bridge.unloadAsset(asset.id),
+                    void runAssetAction(
+                      i18n.t("banner.actionRelease", { name: i18n.tAssetName(asset) }),
+                      () => bridge.unloadAsset(asset.id),
                     )}
                 >
-                  Release {asset.id} from RAM
+                  {i18n.t("assets.releaseBtn", { id: asset.id })}
                 </button>
               {/if}
             {/each}
@@ -998,18 +1050,18 @@
 
         <hr />
 
-        <h2>Storage Breakdown</h2>
+        <h2>{i18n.t("assets.storageTitle")}</h2>
         <div class="stats-grid">
           <div class="stat-box">
-            <span class="muted">Cache (`cache.db`)</span>
+            <span class="muted">{i18n.t("assets.storageCache")}</span>
             <strong>{formatBytes(assetsStore.storageStats.cacheBytes)}</strong>
           </div>
           <div class="stat-box">
-            <span class="muted">User Data (`userdata.db`)</span>
+            <span class="muted">{i18n.t("assets.storageUserdata")}</span>
             <strong>{formatBytes(assetsStore.storageStats.userdataBytes)}</strong>
           </div>
           <div class="stat-box">
-            <span class="muted">Assets (`assets_dir`)</span>
+            <span class="muted">{i18n.t("assets.storageAssets")}</span>
             <strong>{formatBytes(assetsStore.storageStats.assetsBytes)}</strong>
           </div>
         </div>
@@ -1019,7 +1071,7 @@
             class="btn-secondary"
             onclick={() => void handleClearCache("all")}
           >
-            Clear Disposable Cache
+            {i18n.t("assets.clearCacheBtn")}
           </button>
         </div>
       </section>

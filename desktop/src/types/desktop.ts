@@ -28,6 +28,7 @@ export interface DesktopCapabilities {
 }
 
 export type CloseBehavior = "hideToTray" | "quit";
+export type UiLocalePreference = "system" | "zh-CN" | "ja" | "en";
 
 export interface DesktopUiSettings {
   showFurigana: boolean;
@@ -45,6 +46,7 @@ export interface DesktopUiSettings {
   autoHideWhenPaused: boolean;
   unlockHotkey: string;
   closeBehavior: CloseBehavior;
+  uiLocale: UiLocalePreference;
   ignoredMediaApps: string[];
 }
 
@@ -130,5 +132,6 @@ export const DEFAULT_UI_SETTINGS: DesktopUiSettings = {
   autoHideWhenPaused: false,
   unlockHotkey: "Ctrl+Alt+L",
   closeBehavior: "hideToTray",
+  uiLocale: "system",
   ignoredMediaApps: [],
 };

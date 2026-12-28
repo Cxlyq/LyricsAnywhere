@@ -2,6 +2,7 @@
  * Svelte 5 Runes state store for desktop overlay window state, capabilities, and UI settings.
  */
 
+import { i18n } from "../i18n/index.svelte";
 import {
   DEFAULT_UI_SETTINGS,
   type DesktopBootstrapState,
@@ -31,6 +32,7 @@ class OverlayStore {
     this.capabilities = { ...state.capabilities };
     this.windowState = { ...state.overlay };
     this.uiSettings = { ...state.uiSettings };
+    i18n.setPreference(this.uiSettings.uiLocale);
   }
 
   handleDesktopEvent(evt: DesktopEvent): void {
@@ -38,6 +40,7 @@ class OverlayStore {
       this.windowState = { ...evt.payload };
     } else if (evt.event === "uiSettingsChanged") {
       this.uiSettings = { ...evt.payload };
+      i18n.setPreference(this.uiSettings.uiLocale);
     }
   }
 }
