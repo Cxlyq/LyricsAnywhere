@@ -692,6 +692,7 @@ name = "lyrics-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "lyrics-types",
  "reqwest",
  "rusqlite",

@@ -57,8 +57,8 @@
 - [x] Add deterministic Mock Clock unit tests verifying sync accuracy `< 20ms`
 
 ### M4: Large Asset Lifecycle (`assets`) & Japanese Annotator (`ja_annotator`)
-- [ ] Branch `feat/core-assets-manager`: implement asset registry, proxy-aware resumable download (progress events + cancellation), SHA-256 verification, atomic install, and local file import
-- [ ] Implement Windows-safe `unload → delete` uninstall flow
+- [x] Branch `feat/core-assets-manager`: implement asset registry, proxy-aware resumable download (progress events + cancellation), SHA-256 verification, atomic install, and local file import
+- [x] Implement Windows-safe `unload → delete` uninstall flow
 - [ ] Branch `feat/core-ja-annotator`: integrate `vibrato` + UniDic compressed dictionary with hot load/unload and graceful degradation when unloaded
 - [ ] Implement Kanji/okurigana splitting for accurate Ruby alignment and Modified Hepburn Romaji conversion
 - [ ] Implement LLM Ateji reading override merging and unit tests
@@ -103,4 +103,5 @@
 | 2026-12-28 | M1 | Completed `storage::StorageManager` (`cache.db` with Android Clear Cache self-healing + `userdata.db` + `StorageStats` + granular `clear_cache`) wired into `LyricsEngine` on `feat/core-storage-dual-db`; all 15 tests passing and merged to `main`. | Branch `feat/core-lyrics-lrclib` off `main` to start M2 (metadata normalizer, LRC parser, LRCLIB waterfall). |
 | 2026-12-28 | M2 | Completed `lyrics` module (metadata normalizer & SHA-256 fingerprint, full LRC/word-level/dual-language/plain parser, `LrclibProvider` exact+fuzzy scorer, L0→L1→L2 `LyricsService` waterfall, manual `.lrc` import & candidate search) wired into `LyricsEngine` on `feat/core-lyrics-lrclib`; all 24 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3 (track-change debouncing, monotonic clock interpolation, binary-search active line & persistent per-track offsets). |
 | 2026-12-28 | M3 | Completed `media_sync` (`Clock`/`SystemClock`/`MockClock`, track-change debouncing, stale-anchor guard, rate/pause/seek interpolation, binary-search active line + instrumental gap detection, and `UserDataStore` persistent per-track `offset_ms`) wired into `LyricsEngine` on `feat/core-media-sync`; all 29 tests passing and merged to `main`. | Branch `feat/core-assets-manager` off `main` to start M4 (`assets` lifecycle + `ja_annotator` Vibrato/UniDic). |
+| 2026-12-28 | M4 | Completed `assets::AssetManager` (manifest registry, proxy-aware HTTP 206 resumable downloads, progress/state events, SHA-256 verification, atomic install, local import, and Windows-safe unload-before-delete) wired into `LyricsEngine` on `feat/core-assets-manager`; all 31 tests passing. | Branch `feat/core-ja-annotator` off `main` to implement Vibrato Japanese annotator, Ruby alignment, Hepburn/Kunrei Romaji & LLM Ateji merge. |
 | 2026-12-28 | M2 | Fixed inline enhanced-LRC parsing in `lrc_parser` so literal/unclosed `<` characters (e.g. `<3`, `<music>`) no longer swallow subsequent `<mm:ss.xx>` word timestamps or fragment same-timestamp `WordTiming` spans (`fix/core-lrc-inline-angle-bracket`); added regression unit test, all 25 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3. |

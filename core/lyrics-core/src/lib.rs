@@ -17,6 +17,7 @@ pub mod net;
 pub mod storage;
 pub mod translator;
 
+pub use assets::{AssetManager, AssetManifestEntry, ASSET_ID_JA_IPADIC, ASSET_ID_JA_UNIDIC};
 pub use facade::{CoreEventListener, LyricsEngine};
 pub use lyrics::{LyricProvider, LyricsService};
 pub use lyrics_types::{CoreConfig, CoreError, CoreEvent, CoreResult, CONTRACT_SCHEMA_VERSION};
