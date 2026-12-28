@@ -1,0 +1,42 @@
+# Rust build artifacts
+/target
+**/target
+**/*.rs.bk
+
+# SQLite & local runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Downloaded large assets / dictionaries (never commit to git)
+*.zst
+*.dic
+/assets/
+
+# Environment & local secrets
+.env
+.env.*
+*.local.json
+secrets.*
+
+# Desktop frontend (future Tauri v2)
+/desktop/node_modules/
+/desktop/dist/
+/desktop/.vite/
+
+# Android (future Kotlin Compose)
+/android/.gradle/
+/android/build/
+/android/*/build/
+/android/local.properties
+/android/.idea/
+
+# Editors & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

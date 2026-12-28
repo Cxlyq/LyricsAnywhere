@@ -1,0 +1,13 @@
+[package]
+name = "lyrics-cli"
+description = "Headless CLI harness for testing and validating LyricsAnywhere Core workflows."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lyrics-core = { workspace = true }
+lyrics-types = { workspace = true }
+serde_json = { workspace = true }

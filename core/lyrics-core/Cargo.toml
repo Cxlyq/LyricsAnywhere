@@ -1,0 +1,11 @@
+[package]
+name = "lyrics-core"
+description = "Platform-agnostic core engine for LyricsAnywhere (media sync, multi-level lyrics, dual SQLite storage, proxy network, asset lifecycle, Japanese annotation, translation & LLM)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lyrics-types = { workspace = true }

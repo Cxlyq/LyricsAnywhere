@@ -1,0 +1,183 @@
+# LyricsAnywhere Core 接口契约与模块边界规范（v1）
+
+> **契约版本**：`CONTRACT_SCHEMA_VERSION = 1`
+> **对应代码**：`core/lyrics-types/src/`
+> 本文档定义 `lyrics-core` 各解耦模块的职责、Trait 边界及面向 Tauri v2 与 Android UniFFI 的输入/输出标准。
+
+---
+
+## 1. 跨端 FFI 与序列化兼容性铁律
+
+1. **扁平数据类型**：公共 DTO 仅使用 `struct` / `enum` 与基础定长类型（`bool`、`u16`、`u32`、`u64`、`i64`、`f32`、`f64`、`String`、`Vec<T>`、`Option<T>`），禁用 `usize`/`isize`、泛型和生命周期参数。
+2. **统一 JSON 风格**：所有 DTO 派生 `Serialize, Deserialize`，字段统一 `camelCase`，带负载枚举使用显式内部/相邻 tag（`#[serde(tag = "type", content = "data")]` 或 `#[serde(tag = "type")]`），确保 TypeScript / Kotlin / Rust 三端无歧义。
+3. **时间基准统一**：
+   - 墙上时间（`captured_at_ms`、`updated_at_ms`）：UTC 毫秒级 Unix 时间戳（`i64`）。
+   - 曲目内位置与时长（`position_ms`、`duration_ms`、`start_ms`、`end_ms`）：非负毫秒数（`u64`）。
+   - 时间偏移（`offset_ms`、`delta_ms`）：有符号毫秒数（`i64`，正值表示歌词提前，负值表示延迟）。
+4. **错误边界统一**：对外所有错误均收口为 `CoreError { code: ErrorCode, message: String, retryable: bool, detail: Option<String> }`，绝不泄漏底层 crate 错误类型。
+5. **版本演进兼容**：遵循向前兼容原则——只增不删，新增字段必须为 `Option<T>` 或带 `#[serde(default)]`。
+
+---
+
+## 2. 模块解耦与输入/输出清单
+
+```text
+[ Platform Shell: Tauri v2 / Android Kotlin ]
+          │  Commands (EngineApi)          ▲ Events (CoreEventListener)
+          ▼                                │
+┌──────────────────────────────────────────────────────────┐
+│                 facade (LyricsEngine)                    │
+│   生命周期管理 · CancellationToken 竞态取消 · 跨模块编排     │
+└───┬──────────┬──────────┬──────────┬──────────┬──────────┘
+    ▼          ▼          ▼          ▼          ▼
+media_sync   lyrics   ja_annotator  assets  ai_service (translator + llm)
+    │          │          │          │          │
+    └──────────┴────┬─────┴──────────┴────┬─────┘
+                    ▼                     ▼
+       storage (cache.db + userdata.db)  net (HttpClient + Proxy)
+```
+
+---
+
+### 模块 1：`lyrics-types`（公共契约层）
+- **职责**：集中定义所有 DTO、配置、错误码与事件枚举；不依赖网络、SQLite 或分词库。
+- **核心类型分布**：
+  - `error.rs`：`ErrorCode`、`CoreError`、`CoreResult<T>`
+  - `config.rs`：`StoragePaths`、`ProxyConfig`、`ProxyScheme`、`NetConfig`、`CoreConfig`、`StorageStats`、`CacheScope`
+  - `media.rs`：`TrackIdentity`、`PlaybackStatus`、`MediaPlaybackInput`、`SyncSnapshot`
+  - `lyrics.rs`：`WordTiming`、`LyricLine`、`LyricDocument`、`LyricsQuery`、`ManualSearchQuery`、`LyricsSearchCandidate`
+  - `ja.rs`：`RomajiStyle`、`AnnotationSource`、`AnnotationStatus`、`RubySegment`、`AnnotatedLine`、`LineRubyOverride`
+  - `ai.rs`：`TranslatorConfig`、`IndexedText`、`TranslateRequest`、`TranslatedLine`、`TranslationResult`、`LlmKind`、`LlmProfile`、`ExplainLineRequest`、`VocabItem`、`GrammarPoint`、`LineExplanation`
+  - `asset.rs`：`AssetKind`、`AssetState`、`AssetDescriptor`
+  - `event.rs`：`CoreEvent`
+
+---
+
+### 模块 2：`net`（统一网络与代理层）
+- **职责**：全局唯一 HTTP 客户端工厂，管理连接池、超时、退避重试与代理热更新。
+- **核心 Trait / 接口**：
+  - `NetClient::new(config: NetConfig) -> CoreResult<Self>`
+  - `update_config(&self, config: NetConfig) -> CoreResult<()>`（运行中热切换代理，原子替换内部 Client）
+  - `test_connectivity(&self, target_url: &str) -> CoreResult<u64>`（返回延迟 ms）
+- **输入**：`NetConfig`（含 `ProxyConfig`: `Direct` / `System` / `Custom { scheme, host, port, username, password }`）
+- **输出**：供 `lyrics`、`assets`、`translator`、`llm` 复用的受管 HTTP 请求能力。
+
+---
+
+### 模块 3：`storage`（双库三目录持久化层）
+- **职责**：基于注入的 `StoragePaths` 管理两个物理隔离的 SQLite 数据库与目录统计。
+- **物理划分**：
+  1. `CacheStore` → `{cache_dir}/cache.db`
+     - 表：`cached_lyrics`、`cached_annotations`、`cached_translations`、`cached_explanations`
+     - **容错要求**：当 `cache.db` 被 Android 系统“清除缓存”或外部删除后，自动重建空表并返回 Cache Miss，不报错。
+  2. `UserDataStore` → `{data_dir}/userdata.db`
+     - 表：`track_preferences`（`offset_ms`、绑定歌词源 ID）、`manual_lyrics`（用户导入的 `.lrc`）、`saved_notes`（可选收藏词汇/笔记）
+     - **零跨库外键**：与 `cache.db` 仅靠逻辑指纹 `track_fingerprint` 关联。
+- **输入/输出**：
+  - 写入：`StoragePaths`、`TrackFingerprint`、`LyricDocument`、`offset_ms`、`AnnotatedLine`、`TranslationResult`、`LineExplanation`、`CacheScope`
+  - 读取：各对应 `Option<T>`、以及 `StorageStats { cache_bytes, userdata_bytes, assets_bytes }`。
+
+---
+
+### 模块 4：`assets`（大型资源包生命周期管理模块）
+- **职责**：管理下载、校验、热加载、内存卸载与磁盘删除（如 `vibrato` UniDic 词典）。
+- **状态机**：
+  `NotInstalled` ⇄ `Downloading` → `Verifying` → `Installed` ⇄ `Loading` ⇄ `Loaded`
+- **输入**：
+  - `list_assets() -> Vec<AssetDescriptor>`
+  - `download_asset(asset_id, cancel_token)`（经由 `net` 代理下载到 `cache_dir/*.part` → 校验 SHA-256 → 原子移动至 `assets_dir`）
+  - `import_local_asset(asset_id, src_path)`
+  - `uninstall_asset(asset_id)`（**强制顺序**：先触发内存卸载钩子释放文件句柄，再删除磁盘文件，防止 Windows 文件锁报错）
+- **输出**：
+  - 实时发出 `CoreEvent::AssetDownloadProgress` 与 `CoreEvent::AssetStateChanged`。
+
+---
+
+### 模块 5：`media_sync`（媒体状态接收与时间轴同步引擎）
+- **职责**：接收前端推送的媒体播放状态，处理切歌防抖、单调时钟插值、偏移计算与当前歌词行定位。
+- **输入**：
+  - `update_media_state(input: MediaPlaybackInput)`
+  - `set_active_lyrics(doc: Option<LyricDocument>, offset_ms: i64)`
+  - `adjust_offset(delta_ms: i64)` / `set_offset(offset_ms: i64)`
+  - `tick(now_ms: i64) -> Option<SyncSnapshot>`
+- **核心同步公式**：
+  - 播放中：`effective_pos_ms = base_pos_ms + ((now_ms - base_captured_at_ms) as f64 * playback_rate) as i64 + offset_ms`
+  - 暂停/停止：`effective_pos_ms = base_pos_ms + offset_ms`
+- **输出**：
+  - `SyncSnapshot`（含 `active_line_index`、`next_line_index`、`current_position_ms`、`line_progress`、`applied_offset_ms`）与切歌事件。
+
+---
+
+### 模块 6：`lyrics`（多级歌词检索与 LRC 解析模块）
+- **职责**：曲目标题/歌手标准化清洗、指纹生成、多级瀑布流搜词、LRC / 逐字 LRC / 纯文本解析。
+- **Trait 抽象**：
+  ```rust
+  #[async_trait]
+  pub trait LyricProvider: Send + Sync {
+      fn id(&self) -> &'static str;
+      fn priority(&self) -> u32;
+      async fn fetch_best(&self, query: &LyricsQuery, cancel: CancellationToken) -> CoreResult<Option<LyricDocument>>;
+      async fn search(&self, query: &ManualSearchQuery, cancel: CancellationToken) -> CoreResult<Vec<LyricsSearchCandidate>>;
+  }
+  ```
+- **多级优先级**：
+  - L0：本地 `userdata.db`（手动导入 `.lrc`）→ `cache.db`（除非 `force_refresh = true`）
+  - L1：`LrclibProvider`（先按标准化元信息 + 时长精确匹配，再降级模糊搜索）
+  - L2：可插拔扩展源槽位
+- **输入**：`LyricsQuery` / `ManualSearchQuery` / 原始 `.lrc` 文本
+- **输出**：`LyricDocument` 或 `Vec<LyricsSearchCandidate>`。
+
+---
+
+### 模块 7：`ja_annotator`（日语形态素解析与注音模块）
+- **职责**：离线分词生成汉字振假名（Ruby）与平文式罗马音；支持热加载/热卸载词典释放内存；支持合入 LLM 当て字精校。
+- **生命周期接口**：
+  - `load_dictionary(dict_path: &Path) -> CoreResult<()>`
+  - `unload_dictionary()`（释放 `Arc<RwLock<Option<...>>>` 内部分词器对象，立即归还内存与文件句柄）
+  - `is_loaded() -> bool`
+- **输入**：`&[LyricLine]`、`RomajiStyle`、可选 `Vec<LineRubyOverride>`
+- **输出**：`AnnotationResult { status: AnnotationStatus, lines: Vec<AnnotatedLine> }`
+  - 当词典未安装或已卸载时，返回 `AnnotationStatus::DictionaryNotReady`（无损降级，不报错）。
+
+---
+
+### 模块 8：`translator`（第三方翻译适配模块）
+- **职责**：统一整曲上下文批量翻译接口，抽象传统机翻与 LLM 整曲翻译。
+- **Trait 抽象**：
+  ```rust
+  #[async_trait]
+  pub trait TranslationProvider: Send + Sync {
+      fn id(&self) -> &str;
+      async fn translate_batch(&self, req: &TranslateRequest, cancel: CancellationToken) -> CoreResult<TranslationResult>;
+  }
+  ```
+- **内置实现规划**：
+  - `LlmBatchTranslator`（复用 `llm` 模块，输出严格行号对齐 JSON + 可选当て字注音修正，带行数一致性校验与降级补齐）
+  - `AzureTranslator` / `GoogleTranslator` / `DeepLTranslator`（传统机翻适配器）
+- **输入**：`TranslateRequest`
+- **输出**：`TranslationResult`（自动写入 `cache.db`）。
+
+---
+
+### 模块 9：`llm`（大模型接入与单句精讲模块）
+- **职责**：封装主流大模型协议（`OpenAiCompatible`、`GeminiNative`、`Anthropic`），提供单句歌词上下文语法/词汇精讲与流式输出。
+- **Trait 抽象**：
+  ```rust
+  #[async_trait]
+  pub trait LlmProvider: Send + Sync {
+      fn profile_id(&self) -> &str;
+      async fn complete_text(&self, system_prompt: &str, user_prompt: &str, cancel: CancellationToken) -> CoreResult<String>;
+      async fn stream_text(&self, system_prompt: &str, user_prompt: &str, on_chunk: Box<dyn Fn(String) + Send + Sync>, cancel: CancellationToken) -> CoreResult<String>;
+  }
+  ```
+- **输入**：`LlmProfile`、`ExplainLineRequest`（含目标行与前后 `prev_lines`/`next_lines` 上下文）
+- **输出**：流式事件 `CoreEvent::ExplainStreamChunk` + 最终 `LineExplanation`（缓存于 `cache.db`）。
+
+---
+
+### 模块 10：`facade`（`LyricsEngine` 门面）
+- **职责**：唯一对外状态机与调度中心，封装内部 Tokio Runtime、切歌 `CancellationToken`、事件广播及内存压力钩子 `on_memory_pressure()`。
+- **对外生命周期**：
+  1. `LyricsEngine::new(config: CoreConfig, listener: Arc<dyn CoreEventListener>)`
+  2. 运行期接收平台命令（`update_media_state`、`adjust_offset`、`request_translation`、`explain_line`、`update_proxy`、`download_asset`、`load_asset`、`unload_asset`、`uninstall_asset`、`clear_cache`、`on_memory_pressure` 等）
+  3. 通过 `CoreEventListener::on_event(event: CoreEvent)` 向平台外壳推送状态变化。

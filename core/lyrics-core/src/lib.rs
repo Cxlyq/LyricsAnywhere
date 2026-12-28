@@ -1,0 +1,21 @@
+//! LyricsAnywhere platform-agnostic core engine.
+//!
+//! Each domain responsibility is isolated into its own submodule and orchestrated
+//! exclusively through [`facade::LyricsEngine`]. See `docs/core-contract.md` for
+//! full module I/O contracts.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod assets;
+pub mod facade;
+pub mod ja_annotator;
+pub mod llm;
+pub mod lyrics;
+pub mod media_sync;
+pub mod net;
+pub mod storage;
+pub mod translator;
+
+pub use facade::{CoreEventListener, LyricsEngine};
+pub use lyrics_types::{CoreConfig, CoreError, CoreEvent, CoreResult, CONTRACT_SCHEMA_VERSION};
