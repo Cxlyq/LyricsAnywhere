@@ -1,95 +1,99 @@
-# LyricsAnywhere 开发进度与待办看板（TODO）
+# LyricsAnywhere Development Roadmap & Live TODO
 
-> **最后更新**：2026-12-28
-> **当前阶段**：`M1：统一网络代理层（net）与双库存储层（storage）`（待开始，M0 已完成）
-> **当前分支**：`main`
-> **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
+> Language: **English** | [简体中文](TODO.zh-CN.md)
+> **Last Updated**: 2026-12-28
+> **Active Milestone**: `M1: Unified Network Proxy (net) & Dual-DB Storage (storage)` *(ready to start; M0 completed)*
+> **Active Branch**: `main`
+> **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
 ---
 
-## 快速交接指南（多 Agent / 新会话必看）
+## Quick Handoff Guide (Required for Multi-Agent / New Sessions)
 
-1. 先读 [docs/PRD-and-standards.md](PRD-and-standards.md) 与 [docs/core-contract.md](core-contract.md)。
-2. 每次开始新子任务前，从 `main` 切出功能分支（如 `feat/core-net-proxy`），完成后合并回 `main` 并删除短期分支。
-3. 提交前必须通过：
+1. Read [docs/PRD-and-standards.md](PRD-and-standards.md) and [docs/core-contract.md](core-contract.md) first.
+2. **Mandatory Language Rules**:
+   - All source code comments, doc comments, logs, and error messages **must be in English**.
+   - Every Markdown document update must keep **both** English (`*.md`) and Simplified Chinese (`*.zh-CN.md`) files synchronized in the same commit.
+3. Branch off `main` for every task (e.g., `feat/core-net-proxy`), merge back to `main` after passing all checks, and delete the temporary branch.
+4. Pre-commit verification gate:
    ```bash
    conda activate lyrics-anywhere
    cargo fmt --all -- --check
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    ```
-4. 完成任务后**务必更新本文件的复选框与底部「进度交接日志」**。
+5. Update checkboxes and the **Handoff Log** in both `docs/TODO.md` and `docs/TODO.zh-CN.md` before committing.
 
 ---
 
-## 第一阶段：Rust Core 核心引擎（M0 – M6）
+## Phase 1: Rust Core Engine (M0 – M6)
 
-### M0：仓库骨架、环境搭建与 v1 契约冻结（已完成）
-- [x] 明确核心模块解耦、跨端 I/O 标准、双库三目录存储架构与大型资源生命周期管理方案
-- [x] 本机创建 Conda Rust 环境（`lyrics-anywhere`）并验证 `rustc` / `cargo` / `clippy` / `rustfmt`
-- [x] 编写核心工程文档（`README.md`、`docs/PRD-and-standards.md`、`docs/core-contract.md`、`docs/TODO.md`）
-- [x] 初始化 Cargo Workspace（`core/lyrics-types`、`core/lyrics-core`、`core/lyrics-ffi`、`core/lyrics-cli`）
-- [x] 实现 `lyrics-types` v1 完整 DTO、错误码、事件定义与序列化兼容性单元测试
-- [x] 搭建 `lyrics-core` / `lyrics-ffi` / `lyrics-cli` 编译骨架与 CI 配置，全量通过 `fmt` / `clippy` / `test`
-- [x] 规范 Git 主分支为 `main` 并完成 M0 首次提交
+### M0: Repository Skeleton, Toolchain Setup & v1 Contract Freeze (Completed)
+- [x] Finalize module decoupling, cross-platform I/O standards, dual-DB three-directory storage, and large asset lifecycle design
+- [x] Provision Conda Rust environment (`lyrics-anywhere`) and verify `rustc` / `cargo` / `clippy` / `rustfmt`
+- [x] Author synchronized bilingual engineering docs (`README`, `docs/PRD-and-standards`, `docs/core-contract`, `docs/TODO`)
+- [x] Initialize Cargo Workspace (`core/lyrics-types`, `core/lyrics-core`, `core/lyrics-ffi`, `core/lyrics-cli`)
+- [x] Implement `lyrics-types` v1 DTOs, error codes, events, and JSON serialization compatibility tests
+- [x] Scaffold `lyrics-core` / `lyrics-ffi` / `lyrics-cli` & CI workflow; pass `fmt`, `clippy -D warnings`, and `test`
+- [x] Standardize default branch to `main`, commit M0, and push to GitHub `origin`
 
-### M1：统一网络代理层（`net`）与双库存储层（`storage`）
-- [ ] 分支 `feat/core-net-proxy`：实现 `NetClient`（`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` 代理、超时重试、热更新与连通性测试）
-- [ ] 分支 `feat/core-storage-dual-db`：实现 `CacheStore` (`cache.db`) 与 `UserDataStore` (`userdata.db`) 及 SQLite Schema Migration
-- [ ] 实现 `StorageStats` 统计与 `clear_cache(CacheScope)`
-- [ ] 专项测试：模拟 Android 清除缓存（物理删除 `cache.db`），验证自动重建与 `userdata.db` 零影响
+### M1: Unified Network Proxy (`net`) & Dual-DB Storage (`storage`)
+- [ ] Branch `feat/core-net-proxy`: implement `NetClient` (`Direct` / `System` / `HTTP` / `HTTPS` / `SOCKS5` proxy, timeouts, retries, hot reload, connectivity probe)
+- [ ] Branch `feat/core-storage-dual-db`: implement `CacheStore` (`cache.db`) and `UserDataStore` (`userdata.db`) with versioned SQLite schema migrations
+- [ ] Implement `StorageStats` calculation and `clear_cache(CacheScope)`
+- [ ] Resilience test: physically delete `cache.db` (simulating Android "Clear Cache") and verify automatic rebuild with zero impact on `userdata.db`
 
-### M2：多级歌词检索与 LRC 解析（`lyrics`）
-- [ ] 分支 `feat/core-lyrics-lrclib`：实现曲目元数据清洗器（剥离 Remastered / feat / 全半角归一化）与 `TrackFingerprint`
-- [ ] 实现 LRC 解析器（标准 LRC、多时间戳、逐字增强 LRC、双语合并、纯文本降级）
-- [ ] 实现 `LrclibProvider`（精确匹配 + 模糊搜索降级）及 L0→L1→L2 瀑布流调度
-- [ ] 支持用户手动导入 `.lrc` 与手动关键词候选搜词
+### M2: Multi-Level Lyrics Search & LRC Parser (`lyrics`)
+- [ ] Branch `feat/core-lyrics-lrclib`: implement metadata normalizer (strip Remastered / feat / fullwidth normalization) and `TrackFingerprint`
+- [ ] Implement LRC parser (standard LRC, multi-timestamp lines, enhanced word-level LRC, dual-language merging, plain-text fallback)
+- [ ] Implement `LrclibProvider` (exact match + fuzzy search fallback) and L0→L1→L2 waterfall pipeline
+- [ ] Support manual `.lrc` import and manual keyword candidate search
 
-### M3：媒体状态接收与时间轴同步引擎（`media_sync`）
-- [ ] 分支 `feat/core-media-sync`：实现切歌防抖、单调时钟播放进度插值、倍速/暂停/Seek 校准
-- [ ] 实现当前高亮行二分查找与行内进度计算
-- [ ] 联动 `UserDataStore` 实现单曲 `offset_ms` 持久化与快捷键微调
-- [ ] 编写 Mock Clock 确定性同步精度单测（误差 `< 20ms`）
+### M3: Media Playback Ingestion & Timeline Sync (`media_sync`)
+- [ ] Branch `feat/core-media-sync`: implement track-change debouncing, monotonic clock interpolation, playback rate / pause / seek calibration
+- [ ] Implement binary search for active lyric line and normalized intra-line progress
+- [ ] Integrate `UserDataStore` for persistent per-track `offset_ms` adjustments
+- [ ] Add deterministic Mock Clock unit tests verifying sync accuracy `< 20ms`
 
-### M4：大型资源包管理（`assets`）与日语注音引擎（`ja_annotator`）
-- [ ] 分支 `feat/core-assets-manager`：实现资源清单、`net` 代理断点下载（进度事件 + 取消令牌）、SHA-256 校验、原子落盘、本地导入
-- [ ] 实现 `unload → delete` 安全卸载流（释放内存与 Windows 文件锁）
-- [ ] 分支 `feat/core-ja-annotator`：接入 `vibrato` + UniDic 压缩词典，实现热加载/热卸载与无词典无损降级
-- [ ] 实现汉字/送假名精准切分算法（Ruby 对齐）与 Hepburn 平文式罗马音转换
-- [ ] 实现 LLM 当て字注音覆盖合并接口与单元测试
+### M4: Large Asset Lifecycle (`assets`) & Japanese Annotator (`ja_annotator`)
+- [ ] Branch `feat/core-assets-manager`: implement asset registry, proxy-aware resumable download (progress events + cancellation), SHA-256 verification, atomic install, and local file import
+- [ ] Implement Windows-safe `unload → delete` uninstall flow
+- [ ] Branch `feat/core-ja-annotator`: integrate `vibrato` + UniDic compressed dictionary with hot load/unload and graceful degradation when unloaded
+- [ ] Implement Kanji/okurigana splitting for accurate Ruby alignment and Modified Hepburn Romaji conversion
+- [ ] Implement LLM Ateji reading override merging and unit tests
 
-### M5：第三方翻译与 LLM 单句精讲（`translator` & `llm`）
-- [ ] 分支 `feat/core-llm-provider`：实现 `OpenAiCompatibleProvider`（ChatGPT / DeepSeek / Ollama 等）与 `GeminiNativeProvider`，支持 SSE 流式输出
-- [ ] 实现 `LyricExplainer`（带前后文上下文 Prompt、流式吐字事件、结构化解析与缓存）
-- [ ] 分支 `feat/core-translator`：实现 `LlmBatchTranslator`（整曲上下文 JSON 翻译 + 行数校验 + 可选当て字精校）
-- [ ] 实现传统机翻适配器（Azure / Google / DeepL 等，按需扩展）及 WireMock 集成测试
+### M5: Third-Party Translation (`translator`) & LLM Line Explainer (`llm`)
+- [ ] Branch `feat/core-llm-provider`: implement `OpenAiCompatibleProvider` (ChatGPT / DeepSeek / Ollama / etc.) and `GeminiNativeProvider` with SSE streaming
+- [ ] Implement `LyricExplainer` (contextual prompt with surrounding lines, streaming chunks, structured output & caching)
+- [ ] Branch `feat/core-translator`: implement `LlmBatchTranslator` (whole-song contextual JSON translation, line-count validation, optional Ateji overrides)
+- [ ] Implement traditional MT adapters (Azure / Google / DeepL / Custom HTTP) with WireMock integration tests
 
-### M6：`LyricsEngine` 门面整合、CLI 验收与 UniFFI 导出
-- [ ] 分支 `feat/core-facade-ffi`：完成 `LyricsEngine` 全流程编排与快速切歌 `CancellationToken` 防竞态机制
-- [ ] 暴露 `on_memory_pressure()` 内存压力释放接口（联动卸载大型词典）
-- [ ] 完善 `lyrics-cli` 全链路联调工具（模拟媒体状态 → 搜词 → 注音 → 翻译 → 精讲 → 切代理 → 清缓存）
-- [ ] 在 `lyrics-ffi` 中完成 UniFFI 绑定导出并验证生成无报错的 Kotlin 接口代码
-- [ ] 打标签 `core-v0.1.0`
-
----
-
-## 第二阶段：桌面端 Tauri v2（规划中，M6 后启动）
-- [ ] 初始化 `desktop/` Tauri v2 工程并直连 `core/lyrics-core`
-- [ ] Windows 11：GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键
-- [ ] Linux：MPRIS2 媒体监听 + X11 / Wayland (`wlr-layer-shell`) 悬浮窗 + GNOME Wayland 兼容/顶栏模式
-- [ ] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
-- [ ] 单句歌词 AI 精讲侧边卡片 UI
-
-## 第三阶段：Android 16+ 客户端（规划中）
-- [ ] 初始化 `android/` Kotlin + Jetpack Compose 工程并集成 `lyrics-ffi` (`.so` + Kotlin bindings)
-- [ ] 实现 `NotificationListenerService` + `MediaSessionManager` 媒体状态监听
-- [ ] 实现权限引导流与合规前台服务 + `WindowManager` 轻量原生悬浮窗
-- [ ] 接入 `Context.cacheDir` / `filesDir` / `noBackupFilesDir` 路径注入与 `onTrimMemory` 联动
+### M6: `LyricsEngine` Facade, CLI Verification & UniFFI Export
+- [ ] Branch `feat/core-facade-ffi`: wire all modules in `LyricsEngine` with rapid-skip `CancellationToken` race protection
+- [ ] Expose `on_memory_pressure()` hook to unload large dictionaries under memory pressure
+- [ ] Expand `lyrics-cli` for full end-to-end verification (media sync → search → annotate → translate → explain → proxy switch → cache clear)
+- [ ] Configure UniFFI bindings in `lyrics-ffi` and verify generated Kotlin bindings compile cleanly
+- [ ] Tag release `core-v0.1.0`
 
 ---
 
-## 进度交接日志
+## Phase 2: Desktop App — Tauri v2 (Planned after M6)
+- [ ] Initialize `desktop/` Tauri v2 app linking directly to `core/lyrics-core`
+- [ ] Windows 11: WinRT GSMTC listener + transparent always-on-top click-through overlay + tray & global hotkeys
+- [ ] Linux: D-Bus MPRIS2 listener + X11 / Wayland (`wlr-layer-shell`) overlay + GNOME Wayland compatible/top-bar mode
+- [ ] Settings UI (proxy config, OS keychain API key storage, Asset Manager download/load/unload UI, storage breakdown & clear cache)
+- [ ] Side-drawer card UI for streaming LLM line explanations
 
-| 日期 | 阶段 | 摘要 | 备注 |
+## Phase 3: Android 16+ App — Kotlin Compose (Planned)
+- [ ] Initialize `android/` Kotlin + Jetpack Compose project integrating `lyrics-ffi` (`.so` + Kotlin bindings)
+- [ ] Implement `NotificationListenerService` + `MediaSessionManager` media listener
+- [ ] Implement permission onboarding flow, compliant Foreground Service, and lightweight native `WindowManager` overlay
+- [ ] Inject `Context.cacheDir` / `filesDir` / `noBackupFilesDir` into `StoragePaths` and wire `onTrimMemory` to `on_memory_pressure()`
+
+---
+
+## Handoff Log
+
+| Date | Phase | Summary | Next Step |
 | :--- | :--- | :--- | :--- |
-| 2026-12-28 | M0 | 完成架构定型、Conda `lyrics-anywhere` Rust 1.100.1 环境搭建、`docs/` 三大文档、Cargo Workspace、`lyrics-types` v1 契约代码、CI 工作流与 `main` 首提交；`fmt`/`clippy`/`test` 全绿。 | 下一步：从 `main` 切出 `feat/core-net-proxy` 启动 M1（统一网络与代理层 + 双库 SQLite 存储层）。 |
+| 2026-12-28 | M0 | Finalized architecture, provisioned Conda `lyrics-anywhere` (Rust 1.100.1), created Cargo Workspace, `lyrics-types` v1 contracts, CI workflow, and synchronized English/Chinese docs; all checks (`fmt`/`clippy`/`test`) green and pushed to GitHub `main`. | Branch `feat/core-net-proxy` off `main` to start M1 (`net` proxy layer + `storage` dual SQLite DBs). |
