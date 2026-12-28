@@ -2,7 +2,7 @@
 
 > 语言：[English](TODO.md) | **简体中文**
 > **最后更新**：2026-12-28
-> **当前阶段**：`M2：多级歌词检索与 LRC 解析（lyrics）`（待开始，M0 与 M1 已完成）
+> **当前阶段**：`M3：媒体状态接收与时间轴同步引擎（media_sync）`（待开始，M0–M2 已完成）
 > **当前分支**：`main`
 > **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
 
@@ -44,11 +44,11 @@
 - [x] 实现 `StorageStats` 统计与 `clear_cache(CacheScope)`
 - [x] 专项测试：模拟 Android 清除缓存（物理删除 `cache.db`），验证自动重建与 `userdata.db` 零影响
 
-### M2：多级歌词检索与 LRC 解析（`lyrics`）
-- [ ] 分支 `feat/core-lyrics-lrclib`：实现曲目元数据清洗器（剥离 Remastered / feat / 全半角归一化）与 `TrackFingerprint`
-- [ ] 实现 LRC 解析器（标准 LRC、多时间戳、逐字增强 LRC、双语合并、纯文本降级）
-- [ ] 实现 `LrclibProvider`（精确匹配 + 模糊搜索降级）及 L0→L1→L2 瀑布流调度
-- [ ] 支持用户手动导入 `.lrc` 与手动关键词候选搜词
+### M2：多级歌词检索与 LRC 解析（`lyrics`）（已完成）
+- [x] 分支 `feat/core-lyrics-lrclib`：实现曲目元数据清洗器（剥离 Remastered / feat / 全半角归一化）与 `TrackFingerprint`
+- [x] 实现 LRC 解析器（标准 LRC、多时间戳、逐字增强 LRC、双语合并、纯文本降级）
+- [x] 实现 `LrclibProvider`（精确匹配 + 模糊搜索降级）及 L0→L1→L2 瀑布流调度
+- [x] 支持用户手动导入 `.lrc` 与手动关键词候选搜词
 
 ### M3：媒体状态接收与时间轴同步引擎（`media_sync`）
 - [ ] 分支 `feat/core-media-sync`：实现切歌防抖、单调时钟播放进度插值、倍速/暂停/Seek 校准
@@ -101,3 +101,4 @@
 | 2026-12-28 | M0 | 引入官方 GNU GPLv3（`GPL-3.0-only`）`LICENSE`，更新 `Cargo.toml` 与双语文档，并将 Git 规范升级为“开发分支推送至 GitHub 且 `--no-ff` 合并后保留溯源”（`chore/repo-license-and-git-policy`）。 | 下一步：从 `main` 切出 `feat/core-net-proxy` 启动 M1。 |
 | 2026-12-28 | M1 | 在 `feat/core-net-proxy` 完成 `net::NetClient`（`rustls-tls` + Direct/System/HTTP/HTTPS/SOCKS5 代理、原子热更新、退避重试、`CancellationToken`、连通性探测）并接入 `LyricsEngine`，12 项测试全绿。 | 下一步：从 `main` 切出 `feat/core-storage-dual-db` 实现双库 SQLite 存储层。 |
 | 2026-12-28 | M1 | 在 `feat/core-storage-dual-db` 完成 `storage::StorageManager`（`cache.db` 外部清空自愈 + `userdata.db` 受保护持久化 + `StorageStats` + 按范围 `clear_cache`）并接入 `LyricsEngine`，全部 15 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-lyrics-lrclib` 启动 M2（曲目清洗、LRC 解析、LRCLIB 瀑布流检索）。 |
+| 2026-12-28 | M2 | 在 `feat/core-lyrics-lrclib` 完成 `lyrics` 模块（曲目清洗与 SHA-256 指纹、标准/多时间戳/逐字增强/双语/纯文本 LRC 解析器、`LrclibProvider` 精确+模糊打分检索、L0→L1→L2 瀑布流与手动导入/选词）并接入 `LyricsEngine`，全部 24 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-media-sync` 启动 M3（切歌防抖、单调时钟插值、二分定位与单曲偏移持久化）。 |

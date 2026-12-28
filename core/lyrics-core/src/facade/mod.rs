@@ -3,10 +3,12 @@
 use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
-    CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, NetConfig, StorageStats,
+    CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, LyricDocument,
+    LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats, TrackIdentity,
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::lyrics::{LyricProvider, LyricsService};
 use crate::net::NetClient;
 use crate::storage::StorageManager;
 
@@ -23,19 +25,22 @@ pub trait CoreEventListener: Send + Sync + 'static {
 pub struct LyricsEngine {
     config: RwLock<CoreConfig>,
     net: NetClient,
-    storage: StorageManager,
+    storage: Arc<StorageManager>,
+    lyrics: LyricsService,
     listener: Arc<dyn CoreEventListener>,
 }
 
 impl LyricsEngine {
     /// Initializes a new [`LyricsEngine`] after validating platform-injected configuration.
     pub fn new(config: CoreConfig, listener: Arc<dyn CoreEventListener>) -> CoreResult<Self> {
-        let storage = StorageManager::open(config.storage.clone())?;
+        let storage = Arc::new(StorageManager::open(config.storage.clone())?);
         let net = NetClient::new(config.network.clone())?;
+        let lyrics = LyricsService::new(storage.clone(), net.clone());
         Ok(Self {
             config: RwLock::new(config),
             net,
             storage,
+            lyrics,
             listener,
         })
     }
@@ -57,6 +62,63 @@ impl LyricsEngine {
     /// Returns a reference to the dual-DB [`StorageManager`].
     pub fn storage(&self) -> &StorageManager {
         &self.storage
+    }
+
+    /// Returns a reference to the multi-level [`LyricsService`].
+    pub fn lyrics_service(&self) -> &LyricsService {
+        &self.lyrics
+    }
+
+    /// Registers an additional L2 [`LyricProvider`] into the waterfall pipeline.
+    pub fn register_lyric_provider(&self, provider: Arc<dyn LyricProvider>) -> CoreResult<()> {
+        self.lyrics.register_provider(provider)
+    }
+
+    /// Fetches lyrics across the L0 -> L1 -> L2 waterfall and emits [`CoreEvent::LyricsLoaded`].
+    pub async fn fetch_lyrics(
+        &self,
+        query: &LyricsQuery,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LyricDocument> {
+        let doc = self.lyrics.fetch_lyrics(query, cancel).await?;
+        self.emit(CoreEvent::LyricsLoaded(doc.clone()));
+        Ok(doc)
+    }
+
+    /// Runs a manual keyword search across all registered lyrics providers.
+    pub async fn search_lyrics_manual(
+        &self,
+        query: &ManualSearchQuery,
+        cancel: &CancellationToken,
+    ) -> CoreResult<Vec<LyricsSearchCandidate>> {
+        self.lyrics.search_manual(query, cancel).await
+    }
+
+    /// Selects a candidate from manual search, caches it, and emits [`CoreEvent::LyricsLoaded`].
+    pub async fn select_lyrics_candidate(
+        &self,
+        track: &TrackIdentity,
+        provider_id: &str,
+        candidate_id: &str,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LyricDocument> {
+        let doc = self
+            .lyrics
+            .select_candidate(track, provider_id, candidate_id, cancel)
+            .await?;
+        self.emit(CoreEvent::LyricsLoaded(doc.clone()));
+        Ok(doc)
+    }
+
+    /// Imports user-supplied raw `.lrc` or plain lyrics into protected `userdata.db`.
+    pub fn import_manual_lyrics(
+        &self,
+        track: &TrackIdentity,
+        raw_lrc: &str,
+    ) -> CoreResult<LyricDocument> {
+        let doc = self.lyrics.import_manual_lrc(track, raw_lrc)?;
+        self.emit(CoreEvent::LyricsLoaded(doc.clone()));
+        Ok(doc)
     }
 
     /// Atomically hot-reloads global network and proxy settings across all subsystems.

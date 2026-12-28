@@ -1,1 +1,536 @@
 //! Multi-level waterfall lyrics search, metadata normalization, and LRC parser (M2).
+//!
+//! Resolution priority:
+//! - **L0a**: User-imported manual lyrics in `userdata.db` (protected from cache clears)
+//! - **L0b**: Disposable cached lyrics in `cache.db` (bypassed when `force_refresh = true`)
+//! - **L1**: Built-in [`LrclibProvider`] (open-source synced lyrics)
+//! - **L2**: Pluggable custom [`LyricProvider`] implementations registered at runtime
+
+pub mod lrc_parser;
+pub mod lrclib;
+pub mod normalizer;
+pub mod provider;
+
+use std::sync::{Arc, RwLock};
+
+use lyrics_types::{
+    CoreError, CoreResult, ErrorCode, LyricDocument, LyricsQuery, LyricsSearchCandidate,
+    ManualSearchQuery, TrackIdentity,
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::net::NetClient;
+use crate::storage::StorageManager;
+
+pub use self::lrc_parser::parse_lyrics;
+pub use self::lrclib::{LrclibProvider, DEFAULT_LRCLIB_BASE_URL, LRCLIB_PROVIDER_ID};
+pub use self::normalizer::{
+    clean_artist, clean_title, compute_content_id, compute_track_fingerprint, detect_language_hint,
+    normalize_text,
+};
+pub use self::provider::LyricProvider;
+
+/// Provider identifier assigned to user-imported manual lyrics.
+pub const MANUAL_PROVIDER_ID: &str = "manual";
+
+/// Coordinates L0 local stores and L1/L2 remote [`LyricProvider`]s in waterfall order.
+pub struct LyricsService {
+    storage: Arc<StorageManager>,
+    providers: RwLock<Vec<Arc<dyn LyricProvider>>>,
+}
+
+impl LyricsService {
+    /// Creates a [`LyricsService`] pre-registered with the default L1 [`LrclibProvider`].
+    pub fn new(storage: Arc<StorageManager>, net: NetClient) -> Self {
+        let default_providers: Vec<Arc<dyn LyricProvider>> =
+            vec![Arc::new(LrclibProvider::new(net))];
+        Self::with_providers(storage, default_providers)
+    }
+
+    /// Creates a [`LyricsService`] with an explicit initial provider list (ideal for tests/custom builds).
+    pub fn with_providers(
+        storage: Arc<StorageManager>,
+        mut providers: Vec<Arc<dyn LyricProvider>>,
+    ) -> Self {
+        providers.sort_by_key(|p| p.priority());
+        Self {
+            storage,
+            providers: RwLock::new(providers),
+        }
+    }
+
+    /// Registers an additional L2 [`LyricProvider`] (replacing any existing provider with the same ID).
+    pub fn register_provider(&self, provider: Arc<dyn LyricProvider>) -> CoreResult<()> {
+        let mut guard = self.providers.write().map_err(|_| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                "Lyrics provider registry lock poisoned",
+            )
+        })?;
+        guard.retain(|p| p.id() != provider.id());
+        guard.push(provider);
+        guard.sort_by_key(|p| p.priority());
+        Ok(())
+    }
+
+    /// Resolves lyrics for `query` across the L0 → L1 → L2 waterfall.
+    pub async fn fetch_lyrics(
+        &self,
+        query: &LyricsQuery,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LyricDocument> {
+        if cancel.is_cancelled() {
+            return Err(CoreError::new(
+                ErrorCode::Cancelled,
+                "Lyrics fetch cancelled before dispatch",
+            ));
+        }
+
+        let track_fingerprint = compute_track_fingerprint(&query.track);
+        let stored_pref_provider = self
+            .storage
+            .userdata()
+            .get_track_preference(&track_fingerprint)?
+            .and_then(|p| p.preferred_provider);
+        let preferred_provider = query
+            .preferred_provider
+            .as_deref()
+            .or(stored_pref_provider.as_deref());
+
+        // L0a: User-imported manual lyrics take top precedence unless user explicitly requests another source.
+        let allow_manual =
+            preferred_provider.is_none() || preferred_provider == Some(MANUAL_PROVIDER_ID);
+        if allow_manual {
+            if let Some(manual_doc) = self
+                .storage
+                .userdata()
+                .get_manual_lyrics(&track_fingerprint)?
+            {
+                return Ok(manual_doc);
+            }
+        }
+
+        // L0b: Disposable cache lookup unless `force_refresh` is set.
+        if !query.force_refresh {
+            if let Some(cached) = self.storage.cache().get_lyrics(&track_fingerprint)? {
+                let provider_matches = preferred_provider
+                    .map(|pref| pref == cached.source_provider)
+                    .unwrap_or(true);
+                if provider_matches {
+                    return Ok(cached);
+                }
+            }
+        }
+
+        // L1 / L2: Remote waterfall sorted by preferred provider first, then ascending priority.
+        let ordered_providers = self.ordered_providers(preferred_provider)?;
+        let mut last_error: Option<CoreError> = None;
+
+        for provider in ordered_providers {
+            if cancel.is_cancelled() {
+                return Err(CoreError::new(
+                    ErrorCode::Cancelled,
+                    "Lyrics fetch cancelled during waterfall lookup",
+                ));
+            }
+
+            match provider.fetch_best(query, &track_fingerprint, cancel).await {
+                Ok(Some(doc)) => {
+                    // Cache remote result; cache write errors are non-fatal to playback.
+                    let _ = self.storage.cache().put_lyrics(&doc);
+                    return Ok(doc);
+                }
+                Ok(None) => continue,
+                Err(err) if err.code == ErrorCode::Cancelled => return Err(err),
+                Err(err) => {
+                    last_error = Some(err);
+                }
+            }
+        }
+
+        if let Some(err) = last_error {
+            Err(err)
+        } else {
+            Err(CoreError::new(
+                ErrorCode::LyricsNotFound,
+                format!(
+                    "No lyrics found for '{}' - '{}'",
+                    query.track.artist.trim(),
+                    query.track.title.trim()
+                ),
+            ))
+        }
+    }
+
+    /// Searches all registered remote providers using a manual keyword query.
+    pub async fn search_manual(
+        &self,
+        query: &ManualSearchQuery,
+        cancel: &CancellationToken,
+    ) -> CoreResult<Vec<LyricsSearchCandidate>> {
+        if cancel.is_cancelled() {
+            return Err(CoreError::new(
+                ErrorCode::Cancelled,
+                "Manual lyrics search cancelled",
+            ));
+        }
+
+        let providers = self.ordered_providers(None)?;
+        let mut aggregated = Vec::new();
+        let mut last_error: Option<CoreError> = None;
+
+        for provider in providers {
+            if cancel.is_cancelled() {
+                return Err(CoreError::new(
+                    ErrorCode::Cancelled,
+                    "Manual lyrics search cancelled",
+                ));
+            }
+            match provider.search(query, cancel).await {
+                Ok(mut items) => aggregated.append(&mut items),
+                Err(err) if err.code == ErrorCode::Cancelled => return Err(err),
+                Err(err) => last_error = Some(err),
+            }
+        }
+
+        if aggregated.is_empty() {
+            if let Some(err) = last_error {
+                return Err(err);
+            }
+        }
+
+        Ok(aggregated)
+    }
+
+    /// Fetches a user-chosen candidate from `provider_id` and caches it for `track`.
+    pub async fn select_candidate(
+        &self,
+        track: &TrackIdentity,
+        provider_id: &str,
+        candidate_id: &str,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LyricDocument> {
+        let provider = self
+            .ordered_providers(None)?
+            .into_iter()
+            .find(|p| p.id() == provider_id)
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorCode::InvalidConfig,
+                    format!("Unknown lyrics provider '{provider_id}'"),
+                )
+            })?;
+
+        let track_fingerprint = compute_track_fingerprint(track);
+        let doc = provider
+            .fetch_by_candidate_id(candidate_id, &track_fingerprint, cancel)
+            .await?
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorCode::LyricsNotFound,
+                    format!("Candidate '{candidate_id}' not found on provider '{provider_id}'"),
+                )
+            })?;
+
+        self.storage.cache().put_lyrics(&doc)?;
+        let _ = self
+            .storage
+            .userdata()
+            .set_preferred_provider(&track_fingerprint, Some(provider_id));
+        Ok(doc)
+    }
+
+    /// Parses a user-supplied raw `.lrc` or plain text payload and persists it in `userdata.db`.
+    ///
+    /// Also pins `preferred_provider` to `"manual"` so manual lyrics take L0a precedence even if
+    /// the user previously selected a remote provider candidate for this track.
+    pub fn import_manual_lrc(
+        &self,
+        track: &TrackIdentity,
+        raw_lrc: &str,
+    ) -> CoreResult<LyricDocument> {
+        let track_fingerprint = compute_track_fingerprint(track);
+        let doc = parse_lyrics(raw_lrc, &track_fingerprint, MANUAL_PROVIDER_ID)?;
+        self.storage.userdata().put_manual_lyrics(&doc)?;
+        let _ = self
+            .storage
+            .userdata()
+            .set_preferred_provider(&track_fingerprint, Some(MANUAL_PROVIDER_ID));
+        Ok(doc)
+    }
+
+    fn ordered_providers(
+        &self,
+        preferred_provider: Option<&str>,
+    ) -> CoreResult<Vec<Arc<dyn LyricProvider>>> {
+        let guard = self.providers.read().map_err(|_| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                "Lyrics provider registry lock poisoned",
+            )
+        })?;
+        let mut list = guard.clone();
+        if let Some(pref) = preferred_provider {
+            list.sort_by_key(|p| {
+                if p.id() == pref {
+                    0
+                } else {
+                    p.priority().saturating_add(1)
+                }
+            });
+        }
+        Ok(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use lyrics_types::{NetConfig, ProxyConfig, StoragePaths};
+    use tempfile::tempdir;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    fn test_paths(base: &Path) -> StoragePaths {
+        StoragePaths {
+            cache_dir: base.join("cache").to_string_lossy().to_string(),
+            data_dir: base.join("data").to_string_lossy().to_string(),
+            assets_dir: base.join("assets").to_string_lossy().to_string(),
+        }
+    }
+
+    async fn spawn_mock_lrclib<F>(handler: F) -> (String, Arc<AtomicUsize>)
+    where
+        F: Fn(&str) -> (u16, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock lrclib");
+        let addr = listener.local_addr().expect("mock addr");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_clone = hits.clone();
+        let handler = Arc::new(handler);
+
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let h = handler.clone();
+                let c = hits_clone.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+                    c.fetch_add(1, Ordering::SeqCst);
+
+                    let (status, body) = h(path);
+                    let reason = match status {
+                        200 => "OK",
+                        404 => "Not Found",
+                        _ => "Error",
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+
+        (format!("http://{addr}"), hits)
+    }
+
+    #[tokio::test]
+    async fn lrclib_waterfall_falls_back_to_fuzzy_search_caches_and_prefers_japanese_synced() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(test_paths(dir.path())).expect("open storage"));
+
+        let (base_url, hits) = spawn_mock_lrclib(|path| {
+            if path.starts_with("/api/get?") {
+                (404, r#"{"message":"Not Found"}"#.to_string())
+            } else if path.starts_with("/api/search?") {
+                // Return both a Romaji entry and an authentic Japanese Kanji/Kana synced entry.
+                (
+                    200,
+                    r#"[
+                        {
+                            "id": 1001,
+                            "trackName": "Yoru ni Kakeru",
+                            "artistName": "YOASOBI",
+                            "duration": 261.0,
+                            "instrumental": false,
+                            "syncedLyrics": "[00:12.00]Shizumu you ni tokete yuku you ni"
+                        },
+                        {
+                            "id": 1002,
+                            "trackName": "夜に駆ける",
+                            "artistName": "YOASOBI",
+                            "duration": 261.0,
+                            "instrumental": false,
+                            "syncedLyrics": "[00:12.00]沈むように溶けてゆくように\n[00:16.00]二人だけの空が広がる夜に"
+                        }
+                    ]"#
+                    .to_string(),
+                )
+            } else {
+                (404, "{}".to_string())
+            }
+        })
+        .await;
+
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            max_retries: 0,
+            ..NetConfig::default()
+        })
+        .expect("net client");
+
+        let provider = Arc::new(LrclibProvider::with_base_url(net, base_url));
+        let service = LyricsService::with_providers(storage, vec![provider]);
+
+        let query = LyricsQuery {
+            track: TrackIdentity {
+                title: "夜に駆ける - Remastered 2024".to_string(),
+                artist: "YOASOBI".to_string(),
+                album: Some("THE BOOK".to_string()),
+                duration_ms: Some(261_200),
+                source_app: "spotify".to_string(),
+            },
+            force_refresh: false,
+            preferred_provider: None,
+        };
+
+        let cancel = CancellationToken::new();
+        let doc = service
+            .fetch_lyrics(&query, &cancel)
+            .await
+            .expect("waterfall should resolve Japanese synced lyrics");
+        assert!(doc.is_synced);
+        assert_eq!(doc.source_provider, LRCLIB_PROVIDER_ID);
+        assert_eq!(doc.language_hint.as_deref(), Some("ja"));
+        assert_eq!(doc.lines[0].text, "沈むように溶けてゆくように");
+
+        let hits_after_first = hits.load(Ordering::SeqCst);
+        assert!(hits_after_first >= 2);
+
+        // Second lookup must hit L0b cache.db with zero additional HTTP calls.
+        let cached_doc = service
+            .fetch_lyrics(&query, &cancel)
+            .await
+            .expect("second lookup should hit cache");
+        assert_eq!(cached_doc, doc);
+        assert_eq!(hits.load(Ordering::SeqCst), hits_after_first);
+    }
+
+    #[tokio::test]
+    async fn manual_import_takes_l0a_precedence_and_candidate_selection_works() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(test_paths(dir.path())).expect("open storage"));
+
+        let (base_url, hits) = spawn_mock_lrclib(|path| {
+            if path.starts_with("/api/search?") {
+                (
+                    200,
+                    r#"[{
+                        "id": 2025,
+                        "trackName": "Lemon",
+                        "artistName": "米津玄師",
+                        "albumName": "STRAY SHEEP",
+                        "duration": 255.0,
+                        "instrumental": false,
+                        "syncedLyrics": "[00:01.00]夢ならばどれほどよかったでしょう"
+                    }]"#
+                    .to_string(),
+                )
+            } else if path == "/api/get/2025" {
+                (
+                    200,
+                    r#"{
+                        "id": 2025,
+                        "trackName": "Lemon",
+                        "artistName": "米津玄師",
+                        "albumName": "STRAY SHEEP",
+                        "duration": 255.0,
+                        "instrumental": false,
+                        "syncedLyrics": "[00:01.00]夢ならばどれほどよかったでしょう"
+                    }"#
+                    .to_string(),
+                )
+            } else {
+                (404, "{}".to_string())
+            }
+        })
+        .await;
+
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            max_retries: 0,
+            ..NetConfig::default()
+        })
+        .expect("net client");
+
+        let provider = Arc::new(LrclibProvider::with_base_url(net, base_url));
+        let service = LyricsService::with_providers(storage, vec![provider]);
+        let cancel = CancellationToken::new();
+
+        // Manual keyword search + candidate selection.
+        let candidates = service
+            .search_manual(
+                &ManualSearchQuery {
+                    keyword: "Lemon".to_string(),
+                    artist: Some("米津玄師".to_string()),
+                },
+                &cancel,
+            )
+            .await
+            .expect("manual search");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].candidate_id, "2025");
+
+        let track = TrackIdentity {
+            title: "Lemon".to_string(),
+            artist: "米津玄師".to_string(),
+            album: None,
+            duration_ms: Some(255_000),
+            source_app: "spotify".to_string(),
+        };
+
+        let selected = service
+            .select_candidate(&track, LRCLIB_PROVIDER_ID, "2025", &cancel)
+            .await
+            .expect("select candidate");
+        assert_eq!(selected.lines[0].text, "夢ならばどれほどよかったでしょう");
+
+        // Now import manual LRC and verify L0a overrides remote without hitting HTTP.
+        let hits_before_manual = hits.load(Ordering::SeqCst);
+        let imported = service
+            .import_manual_lrc(&track, "[00:05.00]カスタム手動歌詞")
+            .expect("import manual lrc");
+        assert_eq!(imported.source_provider, MANUAL_PROVIDER_ID);
+
+        let fetched = service
+            .fetch_lyrics(
+                &LyricsQuery {
+                    track,
+                    force_refresh: true,
+                    preferred_provider: None,
+                },
+                &cancel,
+            )
+            .await
+            .expect("manual LRC should override");
+        assert_eq!(fetched.source_provider, MANUAL_PROVIDER_ID);
+        assert_eq!(fetched.lines[0].text, "カスタム手動歌詞");
+        assert_eq!(hits.load(Ordering::SeqCst), hits_before_manual);
+    }
+}
