@@ -193,13 +193,17 @@ fn parse_inline_word_timings(text: &str, lrc_offset_ms: i64) -> (String, Option<
         if !before.is_empty() {
             plain_buf.push_str(before);
             if let Some(ts) = active_ts {
-                segments.push((ts, before.to_string()));
+                append_word_segment(&mut segments, ts, before);
             }
         }
 
         let after_open = &cursor[open_idx + 1..];
         let Some(close_idx) = after_open.find('>') else {
-            plain_buf.push_str(&cursor[open_idx..]);
+            let tail = &cursor[open_idx..];
+            plain_buf.push_str(tail);
+            if let Some(ts) = active_ts {
+                append_word_segment(&mut segments, ts, tail);
+            }
             cursor = "";
             break;
         };
@@ -209,20 +213,20 @@ fn parse_inline_word_timings(text: &str, lrc_offset_ms: i64) -> (String, Option<
             active_ts = Some(apply_lrc_offset(ms, lrc_offset_ms));
             cursor = &after_open[close_idx + 1..];
         } else {
-            // Not a valid timestamp tag; keep literal angle brackets.
-            let literal = &cursor[open_idx..open_idx + 1 + close_idx + 1];
-            plain_buf.push_str(literal);
+            // Not a valid timestamp tag; consume only the literal `<` so any subsequent
+            // `<mm:ss.xx>` tag in the remainder of the line is still parsed properly.
+            plain_buf.push('<');
             if let Some(ts) = active_ts {
-                segments.push((ts, literal.to_string()));
+                append_word_segment(&mut segments, ts, "<");
             }
-            cursor = &after_open[close_idx + 1..];
+            cursor = after_open;
         }
     }
 
     if !cursor.is_empty() {
         plain_buf.push_str(cursor);
         if let Some(ts) = active_ts {
-            segments.push((ts, cursor.to_string()));
+            append_word_segment(&mut segments, ts, cursor);
         }
     }
 
@@ -245,6 +249,19 @@ fn parse_inline_word_timings(text: &str, lrc_offset_ms: i64) -> (String, Option<
     }
 
     (plain_buf.trim().to_string(), Some(words))
+}
+
+fn append_word_segment(segments: &mut Vec<(u64, String)>, ts: u64, chunk: &str) {
+    if chunk.is_empty() {
+        return;
+    }
+    if let Some((last_ts, last_text)) = segments.last_mut() {
+        if *last_ts == ts {
+            last_text.push_str(chunk);
+            return;
+        }
+    }
+    segments.push((ts, chunk.to_string()));
 }
 
 /// Parses `[mm:ss.xx]`, `[mm:ss.xxx]`, `[mm:ss:xx]`, or `[mm:ss]` inner text into milliseconds.
@@ -395,6 +412,41 @@ mod tests {
         assert_eq!(words[1].end_ms, Some(2_700));
         assert_eq!(words[2].start_ms, 2_700);
         assert_eq!(words[2].end_ms, None);
+    }
+
+    #[test]
+    fn preserves_literal_angle_brackets_inside_enhanced_word_lrc() {
+        let lrc = "\
+[00:08.00]<00:08.00>Love <3 <00:09.00>you
+[00:10.00]<00:10.00>Play <music> <00:11.00>now <3
+";
+        let doc = parse_lyrics(lrc, "fp-angle-words", "manual")
+            .expect("parse enhanced LRC with literal angle brackets");
+        assert_eq!(doc.lines.len(), 2);
+
+        // Line 1: unclosed `<3` before `<00:09.00>` must not swallow `<00:09.00>` or split words.
+        let line0 = &doc.lines[0];
+        assert_eq!(line0.text, "Love <3 you");
+        let words0 = line0.words.as_ref().expect("line 0 words present");
+        assert_eq!(words0.len(), 2);
+        assert_eq!(words0[0].start_ms, 8_000);
+        assert_eq!(words0[0].end_ms, Some(9_000));
+        assert_eq!(words0[0].text, "Love <3 ");
+        assert_eq!(words0[1].start_ms, 9_000);
+        assert_eq!(words0[1].end_ms, None);
+        assert_eq!(words0[1].text, "you");
+
+        // Line 2: paired non-timestamp `<music>` and trailing unclosed `<3` are preserved in words.
+        let line1 = &doc.lines[1];
+        assert_eq!(line1.text, "Play <music> now <3");
+        let words1 = line1.words.as_ref().expect("line 1 words present");
+        assert_eq!(words1.len(), 2);
+        assert_eq!(words1[0].start_ms, 10_000);
+        assert_eq!(words1[0].end_ms, Some(11_000));
+        assert_eq!(words1[0].text, "Play <music> ");
+        assert_eq!(words1[1].start_ms, 11_000);
+        assert_eq!(words1[1].end_ms, None);
+        assert_eq!(words1[1].text, "now <3");
     }
 
     #[test]
