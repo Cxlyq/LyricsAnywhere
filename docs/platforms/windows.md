@@ -75,7 +75,7 @@ desktop/
             │   ├── mod.rs
             │   ├── gsmtc.rs           # WinRT GSMTC listener + track-switch dirty-position filter
             │   ├── overlay.rs         # Win32 WS_EX_TRANSPARENT / HWND_TOPMOST click-through
-            │   ├── secrets.rs         # Windows Credential Manager (API key vault)
+            │   ├── credential_store.rs# Windows Credential Manager (API key vault)
             │   └── paths.rs           # %LOCALAPPDATA% / %APPDATA% StoragePaths resolution
             └── linux/                 # [Stub only] Future MPRIS2 + Wayland/X11 + Secret Service
                 └── mod.rs
@@ -205,7 +205,7 @@ All fallible commands return `Result<T, CoreError>` so frontend error handling s
   1. System Tray menu item (**Unlock Overlay** / **Show Settings** / **Quit**).
   2. Global shortcut (default `Ctrl+Alt+L`, configurable via `tauri-plugin-global-shortcut`).
 
-### 4.3 Windows Credential Manager (`secrets.rs`)
+### 4.3 Windows Credential Manager (`credential_store.rs`)
 - Stores LLM API keys, Translator API keys, and custom Proxy credentials in Windows Credential Manager (service namespace `LyricsAnywhere`).
 - Non-secret metadata (profile ID, display name, model, base URL, active translator type) lives in `data_dir/settings.json`; secrets are merged in memory on startup and never written to disk in plaintext or returned raw to WebView.
 

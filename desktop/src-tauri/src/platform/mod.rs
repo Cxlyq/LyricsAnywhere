@@ -113,7 +113,7 @@ pub fn start_media_monitor(engine: Arc<LyricsEngine>, ignored_apps: IgnoredAppsP
 pub fn secret_get(account: &str) -> CoreResult<Option<String>> {
     #[cfg(target_os = "windows")]
     {
-        windows::secrets::get_secret(account)
+        windows::credential_store::get_secret(account)
     }
     #[cfg(target_os = "linux")]
     {
@@ -130,7 +130,7 @@ pub fn secret_get(account: &str) -> CoreResult<Option<String>> {
 pub fn secret_set(account: &str, value: &str) -> CoreResult<()> {
     #[cfg(target_os = "windows")]
     {
-        windows::secrets::set_secret(account, value)
+        windows::credential_store::set_secret(account, value)
     }
     #[cfg(target_os = "linux")]
     {
@@ -147,7 +147,7 @@ pub fn secret_set(account: &str, value: &str) -> CoreResult<()> {
 pub fn secret_delete(account: &str) -> CoreResult<()> {
     #[cfg(target_os = "windows")]
     {
-        windows::secrets::delete_secret(account)
+        windows::credential_store::delete_secret(account)
     }
     #[cfg(target_os = "linux")]
     {

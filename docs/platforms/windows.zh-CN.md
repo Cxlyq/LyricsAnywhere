@@ -75,7 +75,7 @@ desktop/
             │   ├── mod.rs
             │   ├── gsmtc.rs           # WinRT GSMTC 监听 + 切歌脏进度过滤器
             │   ├── overlay.rs         # Win32 WS_EX_TRANSPARENT / HWND_TOPMOST 穿透置顶
-            │   ├── secrets.rs         # Windows 凭据管理器（API Key 安全保管）
+            │   ├── credential_store.rs# Windows 凭据管理器（API Key 安全保管）
             │   └── paths.rs           # %LOCALAPPDATA% / %APPDATA% 三目录解析
             └── linux/                 # [仅留占位 stub] 未来实现 MPRIS2 + Wayland/X11 + Secret Service
                 └── mod.rs
@@ -204,7 +204,7 @@ export interface DesktopBootstrapState {
   1. 系统托盘右键菜单（**解锁悬浮窗** / **打开设置** / **退出**）；
   2. 全局快捷键（默认 `Ctrl+Alt+L`，通过 `tauri-plugin-global-shortcut` 支持自定义）。
 
-### 4.3 Windows 凭据管理器（`secrets.rs`）
+### 4.3 Windows 凭据管理器（`credential_store.rs`）
 - LLM API Key、传统翻译 API Key 与自定义代理密码均写入 Windows Credential Manager（命名空间 `LyricsAnywhere`）。
 - 非敏感元数据保存在 `data_dir/settings.json`，启动时组装后仅在内存中注入 `LyricsEngine`，绝不明文落盘或明文回传前端。
 
