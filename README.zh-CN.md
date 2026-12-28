@@ -17,18 +17,19 @@
   - `core/lyrics-core`：核心业务模块与 `LyricsEngine` 门面
   - `core/lyrics-ffi`：UniFFI 绑定层（供 Android Kotlin 调用）
   - `core/lyrics-cli`：无界面联调与验收 CLI 工具
-- **`desktop/`**（规划中）：Tauri v2 桌面端（Windows 11 + Linux）
+- **`desktop/`**（当前推进，Windows 11 优先）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（Windows 11 + 后续 Linux）
 - **`android/`**（规划中）：Kotlin + Jetpack Compose 安卓端（Android 16+）
 
 ---
 
 ## 协作与多 Agent 快速上手必读
 
-任何新成员或新会话 Agent 在修改代码前，**必须依次阅读以下三份文档**：
+任何新成员或新会话 Agent 在修改代码前，**必须依次阅读以下核心文档**：
 
 1. **[docs/PRD-and-standards.zh-CN.md](docs/PRD-and-standards.zh-CN.md)** ([English](docs/PRD-and-standards.md))：完整软件需求、系统架构、跨平台策略、编码规范、双语文档规则与 Git 分支管理规则
 2. **[docs/core-contract.zh-CN.md](docs/core-contract.zh-CN.md)** ([English](docs/core-contract.md))：Core 各解耦模块职责、FFI 兼容性铁律与 v1 输入输出契约
-3. **[docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)** ([English](docs/TODO.md))：实时更新的里程碑进度、待办任务清单与交接记录
+3. **[docs/client-bridge-contract.zh-CN.md](docs/client-bridge-contract.zh-CN.md)** ([English](docs/client-bridge-contract.md))：全端通用前后端桥接契约与播放/暂停/切歌时序规范（各平台专属细节见 `docs/platforms/`，如 [Windows 11](docs/platforms/windows.zh-CN.md)）
+4. **[docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)** ([English](docs/TODO.md))：实时更新的里程碑进度、待办任务清单与交接记录
 
 ---
 

@@ -37,7 +37,7 @@ Listening to Japanese songs on streaming platforms such as Spotify presents seve
 
 ### 2.1 Technology Stack
 - **Core Engine (`core/`)**: Rust (`tokio`, `reqwest`, `rusqlite`, `serde`, `vibrato`, `uniffi`)
-- **Desktop Shell (`desktop/`, planned)**: Tauri v2 (Rust + TypeScript/Web UI, leveraging native HTML `<ruby>` for clean Furigana layout)
+- **Desktop Shell (`desktop/`, active)**: Tauri v2 (Rust + **Svelte 5** + Vite + TypeScript, chosen for lightweight runtime footprint and native HTML `<ruby>` Furigana layout; OS adapters isolated under `desktop/src-tauri/src/platform/`)
 - **Android Shell (`android/`, planned)**: Kotlin + Jetpack Compose (invoking `core` via UniFFI, rendering overlays with lightweight native Android Views/Compose)
 
 ### 2.2 Monorepo Layout
@@ -51,6 +51,11 @@ LyricsAnywhere/
 │   ├── PRD-and-standards.zh-CN.md     # Synchronized Simplified Chinese version
 │   ├── core-contract.md               # Core module boundaries & v1 I/O contracts (English)
 │   ├── core-contract.zh-CN.md         # Synchronized Simplified Chinese version
+│   ├── client-bridge-contract.md      # Universal client bridge contract & sequence models (English)
+│   ├── client-bridge-contract.zh-CN.md# Synchronized Simplified Chinese version
+│   ├── platforms/
+│   │   ├── windows.md                 # Windows 11 Tauri v2 + Svelte 5 spec (English)
+│   │   └── windows.zh-CN.md           # Synchronized Simplified Chinese version
 │   ├── TODO.md                        # Live milestone tracker & handoff log (English)
 │   └── TODO.zh-CN.md                  # Synchronized Simplified Chinese version
 ├── core/
@@ -58,7 +63,7 @@ LyricsAnywhere/
 │   ├── lyrics-core/                   # Decoupled domain modules & LyricsEngine facade
 │   ├── lyrics-ffi/                    # UniFFI binding layer for Android
 │   └── lyrics-cli/                    # Headless CLI integration/verification harness
-├── desktop/                           # Planned: Tauri v2 desktop app (Win11 + Linux)
+├── desktop/                           # Active: Tauri v2 + Svelte 5 desktop app (Win11 first, Linux ready)
 ├── android/                           # Planned: Kotlin Compose app (Android 16+)
 └── .github/workflows/                 # CI workflows
 ```

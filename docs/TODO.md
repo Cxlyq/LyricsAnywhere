@@ -78,9 +78,10 @@
 
 ---
 
-## Phase 2: Desktop App — Tauri v2 (Planned after M6)
-- [ ] Initialize `desktop/` Tauri v2 app linking directly to `core/lyrics-core`
-- [ ] Windows 11: WinRT GSMTC listener + transparent always-on-top click-through overlay + tray & global hotkeys
+## Phase 2: Desktop App — Tauri v2 + Svelte 5 (Active — Windows 11 First)
+- [x] Freeze cross-platform client bridge contract & playback/pause/track-switch sequence models (`docs/client-bridge-contract.md`) and Windows 11 Tauri v2 + Svelte 5 spec (`docs/platforms/windows.md`)
+- [ ] Initialize `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript project linking directly to `core/lyrics-core` (with `mockBridge.ts` for parallel UI development)
+- [ ] Windows 11: WinRT GSMTC listener + transparent always-on-top click-through overlay + tray & global hotkeys + Credential Manager
 - [ ] Linux: D-Bus MPRIS2 listener + X11 / Wayland (`wlr-layer-shell`) overlay + GNOME Wayland compatible/top-bar mode
 - [ ] Settings UI (proxy config, OS keychain API key storage, Asset Manager download/load/unload UI, storage breakdown & clear cache)
 - [ ] Side-drawer card UI for streaming LLM line explanations
@@ -110,3 +111,4 @@
 | 2026-12-28 | M6 | Completed Phase 1 Rust Core on `feat/core-facade-ffi`: rapid-skip `CancellationToken` `run_track_pipeline`, `lyrics-cli demo/info/fetch` E2E harness, full `lyrics-ffi` UniFFI export verified with generated Android Kotlin `lyrics_ffi.kt`; all 43 tests green, merged to `main`, and tagged **`core-v0.1.0`**. | Ready for Phase 2 (`desktop/` Tauri v2 for Windows 11 + Linux) or Phase 3 (`android/` Kotlin Compose for Android 16+). |
 | 2026-12-28 | M2 | Fixed inline enhanced-LRC parsing in `lrc_parser` so literal/unclosed `<` characters (e.g. `<3`, `<music>`) no longer swallow subsequent `<mm:ss.xx>` word timestamps or fragment same-timestamp `WordTiming` spans (`fix/core-lrc-inline-angle-bracket`); added regression unit test, all 25 tests passing and merged to `main`. | Branch `feat/core-media-sync` off `main` to start M3. |
 | 2026-12-28 | M4 | Fixed `AssetManager::import_local_asset` state recovery so SHA-256 or I/O failures transition out of `AssetState::Verifying` into `AssetState::Failed` and clean up `.tmp` staging files (`fix/core-assets-import-fail-state`); added regression unit test, all 37 tests passing and merged to `main`. | Branch `feat/core-llm-provider` off `main` to start M5. |
+| 2026-12-28 | Phase 2 (Docs) | Froze cross-platform client bridge contract & playback/pause/track-switch sequence models (`docs/client-bridge-contract(.zh-CN).md`), Windows 11 Tauri v2 + Svelte 5 implementation spec & `desktop/` layout (`docs/platforms/windows(.zh-CN).md`), and locked Svelte 5 Runes as desktop frontend stack (`docs/client-bridge-and-windows`). | Verify Windows 11 local toolchain (Rust/MSVC/pnpm) and scaffold `desktop/` Tauri v2 + Svelte 5 app. |

@@ -17,18 +17,19 @@ Built as a **frontend/backend-decoupled Monorepo** powered by a shared Rust core
   - `core/lyrics-core`: Decoupled domain modules and the `LyricsEngine` orchestration facade
   - `core/lyrics-ffi`: UniFFI binding layer for Android (Kotlin)
   - `core/lyrics-cli`: Headless CLI harness for end-to-end verification and debugging
-- **`desktop/`** *(planned)*: Tauri v2 desktop app (Windows 11 + Linux)
+- **`desktop/`** *(active — Windows 11 first)*: Tauri v2 + Svelte 5 + Vite + TypeScript desktop app (Windows 11 + future Linux)
 - **`android/`** *(planned)*: Kotlin + Jetpack Compose mobile app (Android 16+)
 
 ---
 
 ## Required Reading for Contributors & Multi-Agent Workflows
 
-Before making any code changes, every contributor or agent session **must** read these three documents in order:
+Before making any code changes, every contributor or agent session **must** read these documents in order:
 
 1. **[docs/PRD-and-standards.md](docs/PRD-and-standards.md)** ([简体中文](docs/PRD-and-standards.zh-CN.md)): Full software requirements, system architecture, platform strategy, coding standards, bilingual docs rule, and Git workflow.
 2. **[docs/core-contract.md](docs/core-contract.md)** ([简体中文](docs/core-contract.zh-CN.md)): Core module boundaries, FFI/IPC compatibility rules, and frozen v1 I/O contracts.
-3. **[docs/TODO.md](docs/TODO.md)** ([简体中文](docs/TODO.zh-CN.md)): Live milestone checklist, active tasks, and handoff log.
+3. **[docs/client-bridge-contract.md](docs/client-bridge-contract.md)** ([简体中文](docs/client-bridge-contract.zh-CN.md)): Cross-platform frontend/backend bridge contract, wire schemas, and playback/pause/track-switch sequence models (platform-specific specs under `docs/platforms/`, starting with [Windows 11](docs/platforms/windows.md)).
+4. **[docs/TODO.md](docs/TODO.md)** ([简体中文](docs/TODO.zh-CN.md)): Live milestone checklist, active tasks, and handoff log.
 
 ---
 
