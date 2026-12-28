@@ -89,6 +89,7 @@ export interface DesktopBridge {
   setOverlayLocked(locked: boolean): Promise<void>;
   setOverlayVisible(visible: boolean): Promise<void>;
   openMainWindow(tab?: string): Promise<void>;
+  quitApp(): Promise<void>;
 }
 
 function isRunningInsideTauri(): boolean {

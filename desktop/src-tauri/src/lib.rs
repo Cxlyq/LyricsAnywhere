@@ -73,11 +73,26 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Hide the main settings window to system tray instead of exiting the floating overlay.
+            // Respect user's close_behavior preference (`hideToTray` default vs `quit`).
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
+                    let should_quit = window
+                        .app_handle()
+                        .try_state::<AppState>()
+                        .and_then(|s| {
+                            s.ui_settings
+                                .read()
+                                .ok()
+                                .map(|u| u.close_behavior == "quit")
+                        })
+                        .unwrap_or(false);
+                    if should_quit {
+                        api.prevent_close();
+                        tray::graceful_quit(window.app_handle());
+                    } else {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 }
             }
         })
@@ -111,6 +126,7 @@ pub fn run() {
             commands::set_overlay_locked,
             commands::set_overlay_visible,
             commands::open_main_window,
+            commands::quit_app,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

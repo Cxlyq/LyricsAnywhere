@@ -93,5 +93,6 @@ export function createTauriBridge(): DesktopBridge {
     setOverlayVisible: (visible) =>
       invoke<void>("set_overlay_visible", { visible }),
     openMainWindow: (tab) => invoke<void>("open_main_window", { tab }),
+    quitApp: () => invoke<void>("quit_app"),
   };
 }

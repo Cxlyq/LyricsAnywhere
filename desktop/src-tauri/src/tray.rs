@@ -100,6 +100,21 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Gracefully shuts down LyricsAnywhere: cancels in-flight async tasks, releases resident
+/// dictionaries from memory, and terminates all windows and the system tray cleanly.
+pub fn graceful_quit(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.engine.cancel_active_track_tasks();
+        if let Ok(mut map) = state.explain_cancels.lock() {
+            for (_, token) in map.drain() {
+                token.cancel();
+            }
+        }
+        let _ = state.engine.on_memory_pressure();
+    }
+    app.exit(0);
+}
+
 /// Re-registers the global shortcut used to lock/unlock overlay click-through mode.
 pub fn register_unlock_hotkey(app: &AppHandle, shortcut: &str) -> CoreResult<()> {
     let shortcut_trimmed = shortcut.trim();
@@ -158,7 +173,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_main_window(app_handle);
             }
             MENU_QUIT => {
-                app_handle.exit(0);
+                graceful_quit(app_handle);
             }
             _ => {}
         })
