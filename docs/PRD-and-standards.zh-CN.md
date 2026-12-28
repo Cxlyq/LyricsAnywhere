@@ -37,7 +37,7 @@
 
 ### 2.1 技术选型
 - **核心引擎（`core/`）**：Rust（`tokio`、`reqwest`、`rusqlite`、`serde`、`vibrato`、`uniffi`）
-- **桌面外壳（`desktop/`，规划中）**：Tauri v2（Rust + TypeScript/Web UI，利用 HTML `<ruby>` 实现高颜值振假名排版）
+- **桌面外壳（`desktop/`，推进中）**：Tauri v2（Rust + **Svelte 5** + Vite + TypeScript，追求极致轻量运行开销并利用 HTML `<ruby>` 实现高颜值振假名排版；系统差异隔离在 `desktop/src-tauri/src/platform/`）
 - **安卓外壳（`android/`，规划中）**：Kotlin + Jetpack Compose（通过 UniFFI 调用 `core`，使用原生轻量 View 渲染悬浮窗）
 
 ### 2.2 Monorepo 目录结构
@@ -51,6 +51,11 @@ LyricsAnywhere/
 │   ├── PRD-and-standards.zh-CN.md     # 本文件（简体中文同步版）
 │   ├── core-contract.md               # Core 模块解耦与 v1 输入输出契约（英文版）
 │   ├── core-contract.zh-CN.md         # Core 模块解耦与 v1 输入输出契约（简体中文同步版）
+│   ├── client-bridge-contract.md      # 全端通用前后端桥接契约与时序规范（英文版）
+│   ├── client-bridge-contract.zh-CN.md# 全端通用前后端桥接契约与时序规范（简体中文同步版）
+│   ├── platforms/
+│   │   ├── windows.md                 # Windows 11 Tauri v2 + Svelte 5 实现规范（英文版）
+│   │   └── windows.zh-CN.md           # Windows 11 Tauri v2 + Svelte 5 实现规范（简体中文同步版）
 │   ├── TODO.md                        # 实时开发进度与交接看板（英文版）
 │   └── TODO.zh-CN.md                  # 实时开发进度与交接看板（简体中文同步版）
 ├── core/
@@ -58,7 +63,7 @@ LyricsAnywhere/
 │   ├── lyrics-core/                   # 核心引擎各子模块与 LyricsEngine 门面
 │   ├── lyrics-ffi/                    # UniFFI 绑定导出层（面向 Android）
 │   └── lyrics-cli/                    # 无界面联调与集成验收工具
-├── desktop/                           # 未来：Tauri v2 桌面端 (Win11 + Linux)
+├── desktop/                           # 推进中：Tauri v2 + Svelte 5 桌面端 (Win11 优先，预留 Linux)
 ├── android/                           # 未来：Kotlin Compose 安卓端 (Android 16+)
 └── .github/workflows/                 # 自动化 CI 检查
 ```

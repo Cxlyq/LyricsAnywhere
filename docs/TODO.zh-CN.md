@@ -78,9 +78,10 @@
 
 ---
 
-## 第二阶段：桌面端 Tauri v2（规划中，M6 后启动）
-- [ ] 初始化 `desktop/` Tauri v2 工程并直连 `core/lyrics-core`
-- [ ] Windows 11：GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键
+## 第二阶段：桌面端 Tauri v2 + Svelte 5（进行中 — Windows 11 优先）
+- [x] 冻结全端通用前后端桥接契约与播放/暂停/切歌时序模型（`docs/client-bridge-contract.zh-CN.md`）及 Windows 11 桌面端 Tauri v2 + Svelte 5 实现规范（`docs/platforms/windows.zh-CN.md`）
+- [ ] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发）
+- [ ] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器
 - [ ] Linux：MPRIS2 媒体监听 + X11 / Wayland (`wlr-layer-shell`) 悬浮窗 + GNOME Wayland 兼容/顶栏模式
 - [ ] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
 - [ ] 单句歌词 AI 精讲侧边卡片 UI
@@ -110,3 +111,4 @@
 | 2026-12-28 | M6 | 在 `feat/core-facade-ffi` 完成第一阶段 Rust Core 收官：快速切歌 `CancellationToken` 编排管线、`lyrics-cli`（`demo`/`info`/`fetch`）全链路验收、`lyrics-ffi` 完整 UniFFI 导出并实测生成 Android Kotlin 绑定 `lyrics_ffi.kt`；43 项测试全绿，合入 `main` 并打标签 **`core-v0.1.0`**。 | 下一步：可启动第二阶段 `desktop/`（Tauri v2 桌面端）或第三阶段 `android/`（Kotlin Compose 安卓端）。 |
 | 2026-12-28 | M2 | 修复 `lrc_parser` 逐字增强 LRC 解析中未闭合/字面量 `<`（如 `<3`、`<music>`）贪婪吞噬后续 `<mm:ss.xx>` 时间戳及拆分同时间戳片段的缺陷（`fix/core-lrc-inline-angle-bracket`），补充对应回归单测，全部 25 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-media-sync` 启动 M3。 |
 | 2026-12-28 | M4 | 修复 `AssetManager::import_local_asset` 在 SHA-256 校验或落盘失败时状态卡死在 `AssetState::Verifying` 且未清理 `.tmp` 临时文件的缺陷（`fix/core-assets-import-fail-state`），补充状态恢复回归单测，全部 37 项测试通过并合入 `main`。 | 下一步：从 `main` 切出 `feat/core-llm-provider` 启动 M5。 |
+| 2026-12-28 | 第二阶段（设计） | 冻结全端通用前后端桥接契约与播放/暂停/切歌时序规范（`docs/client-bridge-contract(.zh-CN).md`）、Windows 11 Tauri v2 + Svelte 5 实现规范与 `desktop/` 目录规划（`docs/platforms/windows(.zh-CN).md`），确定 Svelte 5 Runes 作为桌面端轻量前端框架（`docs/client-bridge-and-windows`）。 | 下一步：补齐本机 Windows 11 开发工具链（Rust/MSVC/pnpm）并初始化 `desktop/` Tauri v2 + Svelte 5 工程。 |
