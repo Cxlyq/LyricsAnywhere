@@ -1,0 +1,29 @@
+# Enforce LF line endings across Windows, Linux, and macOS so rustfmt (newline_style = "Unix")
+# and cross-platform diffs stay consistent everywhere.
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.zst binary
+*.gz binary
+*.dic binary
+*.so binary
+*.dll binary
+*.exe binary
+*.apk binary
+*.aab binary
