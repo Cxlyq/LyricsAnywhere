@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="lyrics-anywhere-overlay@lyricsanywhere.org"
+UUID="lyrics-anywhere-overlay@cxlyq.g.gmail.com"
+LEGACY_UUID="lyrics-anywhere-overlay@lyricsanywhere.org"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXT_SRC="${SCRIPT_DIR}/${UUID}"
 EXT_DEST="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
+LEGACY_DEST="${HOME}/.local/share/gnome-shell/extensions/${LEGACY_UUID}"
 
 usage() {
   cat <<EOF
@@ -24,10 +26,22 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   if command -v gnome-extensions >/dev/null 2>&1; then
     gnome-extensions disable "${UUID}" >/dev/null 2>&1 || true
     gnome-extensions uninstall "${UUID}" >/dev/null 2>&1 || true
+    gnome-extensions disable "${LEGACY_UUID}" >/dev/null 2>&1 || true
+    gnome-extensions uninstall "${LEGACY_UUID}" >/dev/null 2>&1 || true
   fi
-  rm -rf "${EXT_DEST}"
+  rm -rf "${EXT_DEST}" "${LEGACY_DEST}"
   echo "Uninstalled ${UUID}."
   exit 0
+fi
+
+# Clean up any previous placeholder-domain installation so duplicate extensions never conflict.
+if [[ -d "${LEGACY_DEST}" ]]; then
+  if command -v gnome-extensions >/dev/null 2>&1; then
+    gnome-extensions disable "${LEGACY_UUID}" >/dev/null 2>&1 || true
+    gnome-extensions uninstall "${LEGACY_UUID}" >/dev/null 2>&1 || true
+  fi
+  rm -rf "${LEGACY_DEST}"
+  echo "Removed legacy extension ${LEGACY_UUID}."
 fi
 
 if [[ ! -d "${EXT_SRC}" ]]; then

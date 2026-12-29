@@ -99,7 +99,7 @@ jobs:
       - name: Validate Linux GNOME Shell companion extension
         if: runner.os == 'Linux'
         run: |
-          EXT_DIR="desktop/linux-gnome-extension/lyrics-anywhere-overlay@lyricsanywhere.org"
+          EXT_DIR="desktop/linux-gnome-extension/lyrics-anywhere-overlay@cxlyq.g.gmail.com"
           bash -n desktop/linux-gnome-extension/install.sh
           node --input-type=module --check < "${EXT_DIR}/extension.js"
           node --input-type=module --check < "${EXT_DIR}/prefs.js"
@@ -107,7 +107,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-            if (m.uuid !== "lyrics-anywhere-overlay@lyricsanywhere.org") throw new Error("Unexpected UUID");
+            if (m.uuid !== "lyrics-anywhere-overlay@cxlyq.g.gmail.com") throw new Error("Unexpected UUID");
             if (!Array.isArray(m["shell-version"]) || !m["shell-version"].includes("50")) throw new Error("Missing GNOME 50 support");
             if (!m["settings-schema"]) throw new Error("Missing settings-schema");
           ' "${EXT_DIR}/metadata.json"
