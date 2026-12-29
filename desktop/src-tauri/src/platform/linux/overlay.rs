@@ -113,14 +113,16 @@ fn apply_widget_input_shape_recursive(
     region: Option<&Region>,
     is_toplevel: bool,
 ) {
-    widget.input_shape_combine_region(region);
+    if widget.has_window() {
+        widget.input_shape_combine_region(region);
 
-    if let Some(gdk_win) = widget.window() {
-        if !is_toplevel {
-            gdk_win.set_pass_through(region.is_some());
-        }
-        if let Some(empty) = region {
-            gdk_win.input_shape_combine_region(empty, 0, 0);
+        if let Some(gdk_win) = widget.window() {
+            if !is_toplevel {
+                gdk_win.set_pass_through(region.is_some());
+            }
+            if let Some(empty) = region {
+                gdk_win.input_shape_combine_region(empty, 0, 0);
+            }
         }
     }
 

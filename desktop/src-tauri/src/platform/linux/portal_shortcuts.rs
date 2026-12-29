@@ -6,6 +6,9 @@
 //! without X11 `XGrabKey` or unsafe FFI.
 
 use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -231,6 +234,10 @@ async fn handle_portal_command(
 }
 
 async fn register_host_app_id(conn: &Connection) {
+    if let Err(err) = ensure_desktop_entry_for_portal() {
+        eprintln!("Warning: could not ensure XDG desktop entry for portal registration: {err}");
+    }
+
     let Ok(registry) = Proxy::new(
         conn,
         PORTAL_BUS_NAME,
@@ -243,11 +250,102 @@ async fn register_host_app_id(conn: &Connection) {
     };
 
     let options: HashMap<&str, Value<'_>> = HashMap::new();
-    let _ = time::timeout(
+    match time::timeout(
         PORTAL_RPC_TIMEOUT,
         registry.call::<_, _, ()>("Register", &(APP_ID, options)),
     )
-    .await;
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            eprintln!("XDG Portal host Registry.Register('{APP_ID}') warning: {err}");
+        }
+        Err(_) => {
+            eprintln!("XDG Portal host Registry.Register('{APP_ID}') timed out");
+        }
+    }
+}
+
+/// Ensures `{APP_ID}.desktop` exists in standard XDG application directories so
+/// `org.freedesktop.host.portal.Registry.Register` can resolve `GDesktopAppInfo` for
+/// non-Flatpak builds (`tauri dev`, standalone binaries, `.AppImage`).
+fn ensure_desktop_entry_for_portal() -> Result<(), String> {
+    let filename = format!("{APP_ID}.desktop");
+
+    // If a system package (e.g. `.deb`) already installed the desktop file, do not override it.
+    let system_dirs = env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".to_string());
+    for dir in system_dirs.split(':').filter(|d| !d.is_empty()) {
+        if Path::new(dir)
+            .join("applications")
+            .join(&filename)
+            .is_file()
+        {
+            return Ok(());
+        }
+    }
+
+    let user_entry = user_desktop_entry_path(
+        env::var_os("XDG_DATA_HOME").map(PathBuf::from).as_deref(),
+        env::var_os("HOME").map(PathBuf::from).as_deref(),
+    )
+    .ok_or_else(|| "Neither XDG_DATA_HOME nor HOME is set".to_string())?;
+
+    if user_entry.is_file() {
+        return Ok(());
+    }
+
+    if let Some(parent) = user_entry.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create applications dir: {e}"))?;
+    }
+
+    let exe_path = env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| "lyrics-anywhere-desktop".to_string());
+    let content = render_portal_desktop_entry(&exe_path);
+
+    fs::write(&user_entry, content).map_err(|e| format!("write {}: {e}", user_entry.display()))
+}
+
+pub(crate) fn user_desktop_entry_path(
+    xdg_data_home: Option<&Path>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    let data_home = xdg_data_home
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|h| h.join(".local/share")))?;
+    Some(
+        data_home
+            .join("applications")
+            .join(format!("{APP_ID}.desktop")),
+    )
+}
+
+pub(crate) fn render_portal_desktop_entry(exec_path: &str) -> String {
+    let escaped_exec = if exec_path.contains([' ', '\t', '"']) {
+        format!(
+            "\"{}\"",
+            exec_path.replace('\\', "\\\\").replace('"', "\\\"")
+        )
+    } else {
+        exec_path.to_string()
+    };
+
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=LyricsAnywhere\n\
+         Comment=Cross-platform floating lyrics overlay and Japanese song learning companion\n\
+         Exec={escaped_exec}\n\
+         Terminal=false\n\
+         NoDisplay=true\n\
+         Categories=AudioVideo;Audio;Music;\n\
+         StartupWMClass=lyrics-anywhere-desktop\n"
+    )
 }
 
 async fn create_portal_session(
@@ -627,5 +725,32 @@ mod tests {
 
         let ids = extract_shortcut_ids_from_results(&results);
         assert_eq!(ids, vec![SHORTCUT_ID_TOGGLE_LOCK.to_string()]);
+    }
+
+    #[test]
+    fn resolves_user_desktop_entry_path_and_renders_valid_desktop_file() {
+        let p = user_desktop_entry_path(
+            Some(Path::new("/tmp/xdg_data")),
+            Some(Path::new("/home/tester")),
+        )
+        .unwrap();
+        assert_eq!(
+            p,
+            PathBuf::from("/tmp/xdg_data/applications/org.lyricsanywhere.desktop.desktop")
+        );
+
+        let fallback = user_desktop_entry_path(None, Some(Path::new("/home/tester"))).unwrap();
+        assert_eq!(
+            fallback,
+            PathBuf::from(
+                "/home/tester/.local/share/applications/org.lyricsanywhere.desktop.desktop"
+            )
+        );
+
+        let entry = render_portal_desktop_entry("/opt/My Apps/lyrics-anywhere-desktop");
+        assert!(entry.contains("[Desktop Entry]"));
+        assert!(entry.contains("Name=LyricsAnywhere"));
+        assert!(entry.contains("Exec=\"/opt/My Apps/lyrics-anywhere-desktop\""));
+        assert!(entry.contains("NoDisplay=true"));
     }
 }
