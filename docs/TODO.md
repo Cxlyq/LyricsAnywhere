@@ -1,8 +1,8 @@
 # LyricsAnywhere Development Roadmap & Live TODO
 
 > Language: **English** | [简体中文](TODO.zh-CN.md)
-> **Last Updated**: 2026-12-28
-> **Active Milestone**: `Phase 2: Desktop App — Tauri v2` *(Phase 1 Rust Core M0–M6 completed & tagged `core-v0.1.0`)*
+> **Last Updated**: 2026-12-29
+> **Active Milestone**: `Phase 2: Desktop App — Tauri v2 (Linux)` *(Phase 1 Rust Core M0–M6 completed & tagged `core-v0.1.0`; Windows 11 desktop completed)*
 > **Active Branch**: `main`
 > **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
@@ -82,7 +82,10 @@
 - [x] Freeze cross-platform client bridge contract & playback/pause/track-switch sequence models (`docs/client-bridge-contract.md`) and Windows 11 Tauri v2 + Svelte 5 spec (`docs/platforms/windows.md`)
 - [x] Initialize `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript project linking directly to `core/lyrics-core` (with `mockBridge.ts` for parallel UI development) and document Ubuntu 26.04 LTS (`x86_64`) setup (`docs/platforms/linux.md`)
 - [x] Windows 11: WinRT GSMTC listener + transparent always-on-top click-through overlay + tray & global hotkeys + Credential Manager (`feat/desktop-win11-gsmtc-overlay`)
-- [ ] Linux: D-Bus MPRIS2 listener + X11 / Wayland (`wlr-layer-shell`) overlay + GNOME Wayland compatible/top-bar mode
+- [x] Linux (L0/L1): Ubuntu 26.04 LTS baseline verified + D-Bus MPRIS2 listener (`zbus`, multi-player priority, Spotify Snap `mpris:length` & dirty-position guard, `feat/desktop-linux-mpris`)
+- [ ] Linux (L2): Linux Secret Service credential store (`platform/linux/credential_store.rs` via `keyring` `sync-secret-service`)
+- [ ] Linux (L3): Overlay click-through (GTK3/Wayland input region), XDG Desktop Portal `GlobalShortcuts`, Option A pure-Tauri GNOME Wayland UX & Option B companion GNOME Shell extension
+- [ ] Linux (L4): End-to-end Ubuntu verification & `.deb` / `.AppImage` packaging (`tauri.linux.conf.json`)
 - [x] Settings UI (proxy config, OS keychain API key storage, Asset Manager download/load/unload UI, storage breakdown & clear cache)
 - [x] Side-drawer card UI for streaming LLM line explanations
 - [x] Desktop UI redesign (Option A Fluent 2 × Linear/Apple minimal tokens, fixed-viewport split App Shell, floating toasts & hover overlay capsule, graceful quit & zh-CN/ja/en i18n)
@@ -125,3 +128,4 @@
 | 2026-12-29 | Phase 2 (Desktop i18n) | Implemented dynamic Simplified Chinese (`zh-CN`), Japanese (`ja`), and English (`en`) UI localization on `feat/desktop-i18n-multilang`: zero-dependency typed Svelte 5 Runes i18n store (`desktop/src/i18n/`), `uiLocale` setting defaulting to `"system"` (decoupled from `CoreConfig.targetLang`), synced `document.documentElement.lang`, localized `CoreError.code` & built-in dictionary descriptions, and live system tray menu language rebuild (`tray::update_tray_language`). | Branch `feat/desktop-ui-redesign` to codify desktop UI guidelines (Option A) and redesign Main + Overlay UI. |
 | 2026-12-29 | Phase 2 (UI Redesign) | Codified Option A desktop design guidelines (`docs/desktop-ui-guidelines(.zh-CN).md`) and redesigned Main + Overlay UI on `feat/desktop-ui-redesign`: semantic `tokens.css` with Light/Dark/System `themeMode` (`color-scheme` + `light-dark()`), fixed-viewport `100dvh` App Shell with independent scroll panes & auto-following active lyric line, narrow-window icon rail & `@container` query responsive adaptation, floating bottom-right `ToastHost` (`popover="manual"`), and borderless overlay stage with hover frosted control capsule. | Ready for Windows 11 visual verification (`pnpm --dir desktop tauri dev`) and Phase 2 Linux MPRIS2 adapter or Phase 3 Android client. |
 | 2026-12-29 | Phase 2 (Synced Fix) | Fixed `LrclibProvider::fetch_best` so plain-text-only `/api/get` exact hits no longer short-circuit before `/api/search` synced-LRC candidate scoring, added regression unit tests, and surfaced explicit Synced/Plain badges & plain-lyrics overlay notice (`fix/core-desktop-prefer-synced-lyrics`). | Continue Windows 11 playback testing and proceed to Linux MPRIS2 adapter or Phase 3 Android client. |
+| 2026-12-29 | Phase 2 (Linux L0/L1) | Verified Ubuntu 26.04.1 LTS (GNOME Wayland) dev toolchain & baseline launch (tray & alpha transparency verified; Wayland click-through gap documented for L3) and implemented pure-Rust `zbus` D-Bus MPRIS2 media monitor (`platform/linux/mpris.rs`, `feat/desktop-linux-mpris`) with multi-player priority, `ignored_media_apps` filter, Spotify ad filter, `u64`/`i64` `mpris:length` handling, drift-aware reconciliation, and track-switch `DirtyPositionGuard`; all 13 desktop Rust tests & zero-warning `clippy`/`fmt` pass. | Verify live Spotify Snap playback on Ubuntu, then branch `feat/desktop-linux-secrets` for L2 (Linux Secret Service credential store). |

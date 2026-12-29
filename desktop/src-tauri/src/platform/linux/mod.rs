@@ -1,4 +1,7 @@
-//! Linux desktop platform adapter (XDG storage paths, click-through hook, future MPRIS2/Wayland).
+//! Linux desktop platform adapter (XDG storage paths, D-Bus MPRIS2 media monitor,
+//! click-through hook, and upcoming Secret Service / Wayland portal integrations).
+
+pub mod mpris;
 
 use std::env;
 use std::path::PathBuf;
@@ -64,8 +67,10 @@ pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreRe
     })
 }
 
-/// Stub hook for upcoming Linux D-Bus MPRIS2 monitor (`platform/linux`).
-pub fn start_media_monitor(_engine: Arc<LyricsEngine>, _ignored_apps: IgnoredAppsProvider) {}
+/// Starts the Linux D-Bus MPRIS2 media session monitor in the background.
+pub fn start_media_monitor(engine: Arc<LyricsEngine>, ignored_apps: IgnoredAppsProvider) {
+    mpris::start_mpris_monitor(engine, ignored_apps);
+}
 
 /// Stub secret getter until Linux Secret Service (`libsecret`) adapter is implemented.
 pub fn secret_get(_account: &str) -> CoreResult<Option<String>> {
