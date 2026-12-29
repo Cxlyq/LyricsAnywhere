@@ -164,6 +164,18 @@ impl LlmProvider for OpenAiCompatibleProvider {
             .await?;
 
         let value = parse_response_json(resp, cancel).await?;
+        if req.json_mode
+            && value
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                == Some("length")
+        {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "OpenAI-compatible response was truncated by max_tokens limit (finish_reason=length)",
+            )
+            .with_detail("finish_reason=length (max_tokens limit reached)"));
+        }
         let text = value
             .pointer("/choices/0/message/content")
             .and_then(Value::as_str)
@@ -202,6 +214,7 @@ impl LlmProvider for OpenAiCompatibleProvider {
             .await?;
 
         let mut full = String::new();
+        let mut truncated_by_limit = false;
         consume_sse_data(resp, cancel, |data| {
             let parsed: Value = serde_json::from_str(data).map_err(|err| {
                 CoreError::new(
@@ -210,6 +223,13 @@ impl LlmProvider for OpenAiCompatibleProvider {
                 )
                 .with_detail(err.to_string())
             })?;
+            if parsed
+                .pointer("/choices/0/finish_reason")
+                .and_then(Value::as_str)
+                == Some("length")
+            {
+                truncated_by_limit = true;
+            }
             if let Some(delta) = parsed
                 .pointer("/choices/0/delta/content")
                 .and_then(Value::as_str)
@@ -222,6 +242,14 @@ impl LlmProvider for OpenAiCompatibleProvider {
             Ok(())
         })
         .await?;
+
+        if req.json_mode && truncated_by_limit {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "OpenAI-compatible stream was truncated by max_tokens limit (finish_reason=length)",
+            )
+            .with_detail("finish_reason=length (max_tokens limit reached)"));
+        }
 
         Ok(full)
     }
@@ -305,6 +333,18 @@ impl LlmProvider for GeminiNativeProvider {
             .await?;
 
         let value = parse_response_json(resp, cancel).await?;
+        if req.json_mode
+            && value
+                .pointer("/candidates/0/finishReason")
+                .and_then(Value::as_str)
+                == Some("MAX_TOKENS")
+        {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "Gemini response was truncated by maxOutputTokens limit (finishReason=MAX_TOKENS)",
+            )
+            .with_detail("finishReason=MAX_TOKENS (maxOutputTokens limit reached)"));
+        }
         extract_gemini_text(&value).ok_or_else(|| {
             CoreError::new(
                 ErrorCode::ProviderError,
@@ -336,6 +376,7 @@ impl LlmProvider for GeminiNativeProvider {
             .await?;
 
         let mut full = String::new();
+        let mut truncated_by_limit = false;
         consume_sse_data(resp, cancel, |data| {
             let parsed: Value = serde_json::from_str(data).map_err(|err| {
                 CoreError::new(
@@ -344,6 +385,13 @@ impl LlmProvider for GeminiNativeProvider {
                 )
                 .with_detail(err.to_string())
             })?;
+            if parsed
+                .pointer("/candidates/0/finishReason")
+                .and_then(Value::as_str)
+                == Some("MAX_TOKENS")
+            {
+                truncated_by_limit = true;
+            }
             if let Some(delta) = extract_gemini_text(&parsed) {
                 if !delta.is_empty() {
                     full.push_str(&delta);
@@ -354,6 +402,14 @@ impl LlmProvider for GeminiNativeProvider {
         })
         .await?;
 
+        if req.json_mode && truncated_by_limit {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "Gemini stream was truncated by maxOutputTokens limit (finishReason=MAX_TOKENS)",
+            )
+            .with_detail("finishReason=MAX_TOKENS (maxOutputTokens limit reached)"));
+        }
+
         Ok(full)
     }
 }
@@ -362,6 +418,11 @@ fn extract_gemini_text(value: &Value) -> Option<String> {
     let parts = value.pointer("/candidates/0/content/parts")?.as_array()?;
     let mut combined = String::new();
     for part in parts {
+        // Gemini 2.5+ thinking models emit internal thought chunks marked `"thought": true`.
+        // Skip them so reasoning prose never contaminates structured JSON responses.
+        if part.get("thought").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
         if let Some(text) = part.get("text").and_then(Value::as_str) {
             combined.push_str(text);
         }
@@ -394,7 +455,7 @@ impl AnthropicProvider {
     fn build_payload(&self, req: &LlmCompletionRequest, stream: bool) -> Value {
         json!({
             "model": self.profile.model,
-            "max_tokens": self.profile.max_tokens.unwrap_or(2048),
+            "max_tokens": self.profile.max_tokens.unwrap_or(4096),
             "temperature": self.profile.temperature,
             "stream": stream,
             "system": req.system_prompt,

@@ -213,6 +213,12 @@ export interface LineExplanation {
   rawMarkdown: string;
 }
 
+export interface LlmConnectivityResult {
+  latencyMs: number;
+  model: string;
+  replyPreview: string;
+}
+
 // ============================================================================
 // 5. Config, Assets & Errors (`config.rs`, `asset.rs`, `error.rs`)
 // ============================================================================

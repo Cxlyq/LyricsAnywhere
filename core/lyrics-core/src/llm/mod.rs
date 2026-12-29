@@ -330,4 +330,202 @@ mod tests {
             .expect("markdown fallback should succeed");
         assert!(res.raw_markdown.contains("Plain Markdown Explanation"));
     }
+
+    #[tokio::test]
+    async fn gemini_native_skips_thought_parts_and_keeps_json_clean() {
+        let (base_url, _hits) = spawn_mock_llm_server(|_path, _req| {
+            let body = r#"{"candidates":[{"content":{"parts":[{"text":"Let me think about {this} carefully...","thought":true},{"text":"{\"literalTranslation\":\"A\",\"idiomaticTranslation\":\"B\"}"}]}}]}"#;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            (header, vec![body.as_bytes().to_vec()])
+        })
+        .await;
+
+        let profile = LlmProfile {
+            id: "gemini-thinking".to_string(),
+            display_name: "Gemini Thinking".to_string(),
+            kind: LlmKind::GeminiNative,
+            base_url,
+            api_key: "gem-key".to_string(),
+            model: "gemini-2.5-flash".to_string(),
+            temperature: 0.3,
+            max_tokens: None,
+        };
+
+        let provider = build_llm_provider(profile, direct_net()).expect("gemini provider");
+        let req = LlmCompletionRequest {
+            system_prompt: "sys".to_string(),
+            user_prompt: "usr".to_string(),
+            json_mode: true,
+        };
+
+        let out = provider
+            .complete_text(&req, &CancellationToken::new())
+            .await
+            .expect("complete should skip thought part");
+        assert_eq!(
+            out,
+            r#"{"literalTranslation":"A","idiomaticTranslation":"B"}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn explainer_rejects_truncated_json_and_does_not_cache_it() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(make_paths(dir.path())).expect("storage"));
+        let listener = Arc::new(RecordingListener::new());
+
+        let (base_url, hits) = spawn_mock_llm_server(|_path, _req| {
+            let truncated = r#"{"literalTranslation":"Halfway output","idiomaticTranslation":"cut off"#;
+            let body = serde_json::json!({
+                "choices": [{ "message": { "content": truncated } }]
+            })
+            .to_string();
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            (header, vec![body.into_bytes()])
+        })
+        .await;
+
+        let profile = LlmProfile {
+            id: "trunc-test".to_string(),
+            display_name: "Trunc Test".to_string(),
+            kind: LlmKind::OpenAiCompatible,
+            base_url: format!("{base_url}/v1"),
+            api_key: "sk-test".to_string(),
+            model: "gpt-4.1-mini".to_string(),
+            temperature: 0.3,
+            max_tokens: None,
+        };
+
+        let provider = build_llm_provider(profile, direct_net()).expect("provider");
+        let explainer = LyricExplainer::new(storage.clone(), listener);
+        let req = ExplainLineRequest {
+            request_id: "req-trunc".to_string(),
+            lyric_doc_id: "doc-trunc".to_string(),
+            track: TrackIdentity {
+                title: "魔性".to_string(),
+                artist: "Yorushika".to_string(),
+                album: None,
+                duration_ms: None,
+                source_app: "spotify".to_string(),
+            },
+            target_line_index: 3,
+            target_line: "オマージュと文脈のない引用を見間違える".to_string(),
+            prev_lines: Vec::new(),
+            next_lines: Vec::new(),
+            target_lang: "zh-CN".to_string(),
+            llm_profile_id: None,
+            stream: false,
+        };
+
+        let err = explainer
+            .explain_line(&req, provider.as_ref(), &CancellationToken::new())
+            .await
+            .expect_err("truncated JSON must error rather than return empty cards");
+        assert_eq!(err.code, lyrics_types::ErrorCode::ProviderError);
+        assert!(err.retryable);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // Must NOT have been written to cache.db.
+        let ctx_hash = compute_explain_context_hash(&req);
+        let cached = storage
+            .cache()
+            .get_explanation("doc-trunc", 3, &ctx_hash, EXPLAINER_PROMPT_VERSION)
+            .expect("cache lookup");
+        assert!(cached.is_none());
+    }
+
+    #[tokio::test]
+    async fn engine_test_llm_profile_probes_endpoint_and_returns_reply_preview() {
+        let dir = tempdir().expect("tempdir");
+        let (base_url, hits) = spawn_mock_llm_server(|path, _req| {
+            assert_eq!(path, "/v1/chat/completions");
+            let body = serde_json::json!({
+                "choices": [{ "message": { "content": "OK! Ready to help.\n" } }]
+            })
+            .to_string();
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            (header, vec![body.into_bytes()])
+        })
+        .await;
+
+        let config = lyrics_types::CoreConfig {
+            schema_version: lyrics_types::CONTRACT_SCHEMA_VERSION,
+            storage: make_paths(dir.path()),
+            network: NetConfig {
+                proxy: ProxyConfig::Direct,
+                max_retries: 0,
+                ..NetConfig::default()
+            },
+            annotator: lyrics_types::AnnotatorConfig::default(),
+            target_lang: "zh-CN".to_string(),
+            active_translator: None,
+            llm_profiles: Vec::new(),
+            default_llm_profile_id: None,
+        };
+        let engine =
+            crate::LyricsEngine::new(config, Arc::new(RecordingListener::new())).expect("engine");
+        let profile = LlmProfile {
+            id: "probe-llm".to_string(),
+            display_name: "Probe LLM".to_string(),
+            kind: LlmKind::OpenAiCompatible,
+            base_url: format!("{base_url}/v1"),
+            api_key: "sk-probe".to_string(),
+            model: "deepseek-chat".to_string(),
+            temperature: 0.3,
+            max_tokens: None,
+        };
+
+        let result = engine
+            .test_llm_profile(&profile, &CancellationToken::new())
+            .await
+            .expect("probe should succeed");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!(result.model, "deepseek-chat");
+        assert_eq!(result.reply_preview, "OK! Ready to help.");
+    }
+
+    #[tokio::test]
+    async fn gemini_native_stream_surfaces_max_tokens_truncation_clearly() {
+        let (base_url, _hits) = spawn_mock_llm_server(|_path, _req| {
+            let header =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    .to_string();
+            let ev = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"literalTranslation\\\":\\\"cut\"}]},\"finishReason\":\"MAX_TOKENS\"}]}\n\n".to_string();
+            (header, vec![ev.into_bytes()])
+        })
+        .await;
+
+        let profile = LlmProfile {
+            id: "gemini-trunc".to_string(),
+            display_name: "Gemini Trunc".to_string(),
+            kind: LlmKind::GeminiNative,
+            base_url,
+            api_key: "gem-key".to_string(),
+            model: "gemini-4-hydrogen".to_string(),
+            temperature: 0.3,
+            max_tokens: Some(2048),
+        };
+        let provider = build_llm_provider(profile, direct_net()).expect("provider");
+        let req = LlmCompletionRequest {
+            system_prompt: "sys".to_string(),
+            user_prompt: "usr".to_string(),
+            json_mode: true,
+        };
+
+        let err = provider
+            .stream_text(&req, Box::new(|_| {}), &CancellationToken::new())
+            .await
+            .expect_err("MAX_TOKENS in json_mode must error clearly");
+        assert_eq!(err.code, lyrics_types::ErrorCode::ProviderError);
+        assert!(err.message.contains("MAX_TOKENS"));
+    }
 }

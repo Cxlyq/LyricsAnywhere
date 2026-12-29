@@ -4,14 +4,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 
 use lyrics_types::{
     AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetKind, AssetState,
     CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest,
-    IndexedText, LineExplanation, LineRubyOverride, LlmProfile, LyricDocument, LyricsQuery,
-    LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle,
-    StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest, TranslationResult,
-    TranslatorConfig,
+    IndexedText, LineExplanation, LineRubyOverride, LlmConnectivityResult, LlmProfile,
+    LyricDocument, LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput,
+    NetConfig, RomajiStyle, StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest,
+    TranslationResult, TranslatorConfig,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -421,6 +422,46 @@ impl LyricsEngine {
         self.explainer
             .explain_line(req, provider.as_ref(), cancel)
             .await
+    }
+
+    /// Probes an [`LlmProfile`] by sending a lightweight `"Hello"` completion request through
+    /// the active [`NetClient`] proxy and measuring round-trip latency and reply text.
+    pub async fn test_llm_profile(
+        &self,
+        profile: &LlmProfile,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LlmConnectivityResult> {
+        let provider = build_llm_provider(profile.clone(), self.net.clone())?;
+        let probe_req = crate::llm::LlmCompletionRequest {
+            system_prompt: "Reply briefly with OK.".to_string(),
+            user_prompt: "Hello".to_string(),
+            json_mode: false,
+        };
+
+        let started = Instant::now();
+        let reply = provider.complete_text(&probe_req, cancel).await?;
+        let latency_ms = started.elapsed().as_millis() as u64;
+
+        let normalized: String = reply.split_whitespace().collect::<Vec<_>>().join(" ");
+        if normalized.is_empty() {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "LLM endpoint responded with an empty reply",
+            ));
+        }
+
+        let reply_preview: String = if normalized.chars().count() > 80 {
+            let truncated: String = normalized.chars().take(77).collect();
+            format!("{truncated}...")
+        } else {
+            normalized
+        };
+
+        Ok(LlmConnectivityResult {
+            latency_ms,
+            model: profile.model.clone(),
+            reply_preview,
+        })
     }
 
     pub(crate) fn resolve_llm_provider(

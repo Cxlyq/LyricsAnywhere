@@ -10,6 +10,7 @@ import type {
   CoreEvent,
   ExplainLineRequest,
   LineExplanation,
+  LlmConnectivityResult,
   LlmProfile,
   LyricDocument,
   LyricsSearchCandidate,
@@ -76,6 +77,7 @@ export interface DesktopBridge {
   getCoreSettingsView(): Promise<CoreSettingsView>;
   updateNetworkConfig(netConfig: NetConfig): Promise<void>;
   testConnectivity(targetUrl: string): Promise<number>;
+  testLlmConnectivity(profile: LlmProfile): Promise<LlmConnectivityResult>;
   updateAnnotatorConfig(annotatorConfig: AnnotatorConfig): Promise<void>;
   saveLlmProfiles(
     profiles: LlmProfile[],

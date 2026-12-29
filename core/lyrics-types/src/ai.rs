@@ -233,6 +233,18 @@ pub struct LineExplanation {
     pub raw_markdown: String,
 }
 
+/// Connectivity probe result returned after sending a lightweight hello request to an LLM.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmConnectivityResult {
+    /// Round-trip latency in milliseconds.
+    pub latency_ms: u64,
+    /// Model identifier tested by the probe.
+    pub model: String,
+    /// Short trimmed reply preview returned by the model.
+    pub reply_preview: String,
+}
+
 fn default_temperature() -> f32 {
     0.3
 }

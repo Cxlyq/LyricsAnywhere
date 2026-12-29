@@ -25,6 +25,7 @@ export const zhCN: MessageCatalog = {
   // Common actions & states
   "common.dismiss": "关闭",
   "common.cancel": "取消",
+  "common.retry": "重试",
   "common.save": "保存",
   "common.search": "搜索",
   "common.searching": "搜索中...",
@@ -46,11 +47,15 @@ export const zhCN: MessageCatalog = {
 
   // AI Explainer panel
   "explainer.title": "AI 逐句精讲",
+  "explainer.targetLine": "当前解析句",
+  "explainer.thinkingTitle": "AI 正在思考并解析这句歌词...",
+  "explainer.thinkingSubtitle": "正在拆解重点词汇、语法结构与语境含义",
   "explainer.literal": "直译",
   "explainer.idiomatic": "意译",
   "explainer.vocabulary": "重点词汇",
   "explainer.grammar": "语法解析",
   "explainer.culturalNote": "文化背景",
+  "explainer.fallbackHeading": "解析内容",
   "explainer.emptyHint": "点击左侧任意一行歌词，即可触发按需 AI 深度解析。",
 
   // Appearance & Window Behavior tab
@@ -124,6 +129,10 @@ export const zhCN: MessageCatalog = {
   "network.apiKeyKeepPlaceholder": "留空则保留已存储的密钥",
   "network.apiKeyEnterPlaceholder": "请输入 API 密钥",
   "network.saveLlm": "保存模型配置",
+  "network.testLlm": "测试模型连通性",
+  "network.testingLlm": "正在向大模型发送 Hello 测试请求...",
+  "network.llmConnected": "连接成功（{ms} ms）· 回复：{reply}",
+  "network.llmProbeFailed": "模型连通性测试失败：{error}",
 
   "network.translatorTitle": "歌词翻译服务",
   "network.translatorProvider": "翻译引擎",

@@ -9,6 +9,7 @@ import type {
   AssetDescriptor,
   CoreEvent,
   LineExplanation,
+  LlmConnectivityResult,
   LyricDocument,
   LyricsSearchCandidate,
   StorageStats,
@@ -80,6 +81,8 @@ export function createTauriBridge(): DesktopBridge {
       invoke<void>("update_network_config", { netConfig }),
     testConnectivity: (targetUrl) =>
       invoke<number>("test_connectivity", { targetUrl }),
+    testLlmConnectivity: (profile) =>
+      invoke<LlmConnectivityResult>("test_llm_connectivity", { profile }),
     updateAnnotatorConfig: (annotatorConfig) =>
       invoke<void>("update_annotator_config", { annotatorConfig }),
     saveLlmProfiles: (profiles, defaultProfileId) =>
