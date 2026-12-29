@@ -228,6 +228,7 @@ export interface DesktopBootstrapState {
 - **单实例防多开**：通过 `tauri-plugin-single-instance`（首位插件）拦截重复启动，程序最小化在托盘时再次双击快捷方式会自动唤起并聚焦已有主窗口。
 - **Windows NSIS 安装包配置（`tauri.windows.conf.json`）**：
   - 默认 `currentUser` 免 UAC 安装模式、附带 GPL-3.0-only 许可协议页、`downloadBootstrapper` WebView2 兜底引导，支持英文 / 简体中文 / 日文安装向导语言选择。
+  - 通过安装后 NSIS 钩子（`packaging/windows/installer-hooks.nsh`）将向导中选择的语言（`en` / `zh-CN` / `ja`）写入 `%APPDATA%\LyricsAnywhere\data\installer-locale.txt`，主程序在下次启动时一次性消费并持久化到 `ui-settings.json`，确保安装选定语言与首次打开的主界面和托盘菜单严格一致。
   - 本机打包命令：
     ```powershell
     pnpm --dir desktop tauri build --bundles nsis
