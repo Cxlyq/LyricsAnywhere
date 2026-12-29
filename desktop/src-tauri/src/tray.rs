@@ -24,31 +24,38 @@ struct TrayLabels {
     quit: &'static str,
 }
 
+fn normalize_locale_tag(tag: &str) -> Option<&'static str> {
+    let lower = tag.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "system" {
+        return None;
+    }
+    if lower == "zh" || lower.starts_with("zh-") || lower.starts_with("zh_") {
+        return Some("zh-CN");
+    }
+    if lower == "ja" || lower.starts_with("ja-") || lower.starts_with("ja_") {
+        return Some("ja");
+    }
+    if lower == "en" || lower.starts_with("en-") || lower.starts_with("en_") {
+        return Some("en");
+    }
+    None
+}
+
+/// Resolves a `ui_locale` preference against an explicit `system_locale` hint.
+pub(crate) fn resolve_tray_locale_with_system(
+    ui_locale: &str,
+    system_locale: Option<&str>,
+) -> &'static str {
+    if let Some(explicit) = normalize_locale_tag(ui_locale) {
+        return explicit;
+    }
+    system_locale.and_then(normalize_locale_tag).unwrap_or("en")
+}
+
 /// Resolves a `ui_locale` preference (`"system"`, `"zh-CN"`, `"ja"`, `"en"`) into a supported locale code.
 pub(crate) fn resolve_tray_locale(ui_locale: &str) -> &'static str {
-    let trimmed = ui_locale.trim();
-    if trimmed.eq_ignore_ascii_case("zh-cn") || trimmed.eq_ignore_ascii_case("zh") {
-        return "zh-CN";
-    }
-    if trimmed.eq_ignore_ascii_case("ja") || trimmed.to_ascii_lowercase().starts_with("ja-") {
-        return "ja";
-    }
-    if trimmed.eq_ignore_ascii_case("en") || trimmed.to_ascii_lowercase().starts_with("en-") {
-        return "en";
-    }
-
-    // Fallback for `"system"` or unknown values: inspect standard locale env vars when present.
-    let env_lang = std::env::var("LC_ALL")
-        .or_else(|_| std::env::var("LANG"))
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if env_lang.starts_with("zh") {
-        "zh-CN"
-    } else if env_lang.starts_with("ja") {
-        "ja"
-    } else {
-        "en"
-    }
+    let system_locale = platform::detect_system_locale();
+    resolve_tray_locale_with_system(ui_locale, system_locale.as_deref())
 }
 
 fn tray_labels_for_locale(locale: &str) -> TrayLabels {
@@ -301,6 +308,27 @@ mod tests {
         assert_eq!(resolve_tray_locale("zh-CN"), "zh-CN");
         assert_eq!(resolve_tray_locale("ja"), "ja");
         assert_eq!(resolve_tray_locale("en-US"), "en");
+
+        assert_eq!(
+            resolve_tray_locale_with_system("system", Some("zh-Hans-CN")),
+            "zh-CN"
+        );
+        assert_eq!(
+            resolve_tray_locale_with_system("system", Some("zh_CN.UTF-8")),
+            "zh-CN"
+        );
+        assert_eq!(
+            resolve_tray_locale_with_system("system", Some("ja-JP")),
+            "ja"
+        );
+        assert_eq!(
+            resolve_tray_locale_with_system("system", Some("fr-FR")),
+            "en"
+        );
+        assert_eq!(
+            resolve_tray_locale_with_system("ja", Some("zh-Hans-CN")),
+            "ja"
+        );
 
         let en = tray_labels_for_locale("en");
         let zh = tray_labels_for_locale("zh-CN");

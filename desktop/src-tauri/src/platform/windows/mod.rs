@@ -51,3 +51,20 @@ pub fn capabilities() -> DesktopCapabilities {
 pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreResult<()> {
     overlay::set_overlay_click_through(window, locked)
 }
+
+/// Detects the active Windows user display language via WinRT `GlobalizationPreferences`
+/// (zero `unsafe` code), falling back to `LC_ALL` / `LANG` when set.
+pub fn detect_system_locale() -> Option<String> {
+    if let Ok(langs) = windows::System::UserProfile::GlobalizationPreferences::Languages() {
+        if let Ok(first) = langs.GetAt(0) {
+            let tag = first.to_string();
+            if !tag.trim().is_empty() {
+                return Some(tag);
+            }
+        }
+    }
+    env::var("LC_ALL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| env::var("LANG").ok().filter(|v| !v.trim().is_empty()))
+}
