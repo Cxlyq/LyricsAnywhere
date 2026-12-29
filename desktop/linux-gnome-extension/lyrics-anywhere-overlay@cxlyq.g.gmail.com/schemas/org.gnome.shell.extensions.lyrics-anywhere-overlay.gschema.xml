@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.lyrics-anywhere-overlay"
+          path="/org/gnome/shell/extensions/lyrics-anywhere-overlay/">
+    <key name="keep-above" type="b">
+      <default>true</default>
+      <summary>Always keep overlay on top</summary>
+      <description>Automatically place the LyricsAnywhere Overlay window above other windows on GNOME Wayland.</description>
+    </key>
+    <key name="keep-on-all-workspaces" type="b">
+      <default>false</default>
+      <summary>Pin overlay across all workspaces</summary>
+      <description>When enabled, the LyricsAnywhere Overlay window stays visible across every GNOME workspace.</description>
+    </key>
+  </schema>
+</schemalist>
