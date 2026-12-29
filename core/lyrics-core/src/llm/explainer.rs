@@ -19,9 +19,7 @@ use crate::llm::provider::{LlmCompletionRequest, LlmProvider};
 use crate::storage::StorageManager;
 
 /// Prompt template version embedded in `cached_explanations` primary keys.
-/// Bumped to `explain-v2` after removing redundant `rawMarkdown` from the LLM JSON schema
-/// and hardening truncation detection so stale empty v1 cache rows are bypassed cleanly.
-pub const EXPLAINER_PROMPT_VERSION: &str = "explain-v2";
+pub const EXPLAINER_PROMPT_VERSION: &str = "explain-v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

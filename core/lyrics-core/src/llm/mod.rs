@@ -492,4 +492,40 @@ mod tests {
         assert_eq!(result.model, "deepseek-chat");
         assert_eq!(result.reply_preview, "OK! Ready to help.");
     }
+
+    #[tokio::test]
+    async fn gemini_native_stream_surfaces_max_tokens_truncation_clearly() {
+        let (base_url, _hits) = spawn_mock_llm_server(|_path, _req| {
+            let header =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    .to_string();
+            let ev = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"literalTranslation\\\":\\\"cut\"}]},\"finishReason\":\"MAX_TOKENS\"}]}\n\n".to_string();
+            (header, vec![ev.into_bytes()])
+        })
+        .await;
+
+        let profile = LlmProfile {
+            id: "gemini-trunc".to_string(),
+            display_name: "Gemini Trunc".to_string(),
+            kind: LlmKind::GeminiNative,
+            base_url,
+            api_key: "gem-key".to_string(),
+            model: "gemini-4-hydrogen".to_string(),
+            temperature: 0.3,
+            max_tokens: Some(2048),
+        };
+        let provider = build_llm_provider(profile, direct_net()).expect("provider");
+        let req = LlmCompletionRequest {
+            system_prompt: "sys".to_string(),
+            user_prompt: "usr".to_string(),
+            json_mode: true,
+        };
+
+        let err = provider
+            .stream_text(&req, Box::new(|_| {}), &CancellationToken::new())
+            .await
+            .expect_err("MAX_TOKENS in json_mode must error clearly");
+        assert_eq!(err.code, lyrics_types::ErrorCode::ProviderError);
+        assert!(err.message.contains("MAX_TOKENS"));
+    }
 }
