@@ -1,5 +1,6 @@
 //! Persistent Core configuration store separating non-secret JSON metadata (`data_dir`)
-//! from sensitive API keys stored in OS secure storage (Windows Credential Manager).
+//! from sensitive API keys stored in OS secure storage
+//! (Windows Credential Manager / Linux Secret Service).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,8 +71,15 @@ fn translator_secret_key(cfg: &TranslatorConfig) -> Option<String> {
 }
 
 /// Loads `core-settings.json` from `storage.data_dir` and hydrates API keys in memory
-/// from OS secure storage (Windows Credential Manager).
+/// from OS secure storage (Windows Credential Manager / Linux Secret Service).
 pub fn load_core_config(storage: StoragePaths) -> CoreConfig {
+    load_core_config_with(storage, platform::secret_get)
+}
+
+fn load_core_config_with<F>(storage: StoragePaths, secret_get: F) -> CoreConfig
+where
+    F: Fn(&str) -> CoreResult<Option<String>>,
+{
     let data_dir = PathBuf::from(&storage.data_dir);
     let mut persisted = fs::read_to_string(settings_path(&data_dir))
         .ok()
@@ -84,7 +92,7 @@ pub fn load_core_config(storage: StoragePaths) -> CoreConfig {
     } = persisted.network.proxy
     {
         if password.as_deref().unwrap_or_default().is_empty() {
-            if let Ok(Some(secret)) = platform::secret_get(SECRET_PROXY_PASSWORD) {
+            if let Ok(Some(secret)) = secret_get(SECRET_PROXY_PASSWORD) {
                 *password = Some(secret);
             }
         }
@@ -93,7 +101,7 @@ pub fn load_core_config(storage: StoragePaths) -> CoreConfig {
     // Hydrate LLM profile API keys from OS credential store.
     for profile in &mut persisted.llm_profiles {
         if profile.api_key.trim().is_empty() {
-            if let Ok(Some(secret)) = platform::secret_get(&llm_secret_key(&profile.id)) {
+            if let Ok(Some(secret)) = secret_get(&llm_secret_key(&profile.id)) {
                 profile.api_key = secret;
             }
         }
@@ -101,7 +109,7 @@ pub fn load_core_config(storage: StoragePaths) -> CoreConfig {
 
     // Hydrate active translator API key from OS credential store.
     if let Some(ref mut translator) = persisted.active_translator {
-        hydrate_translator_secret(translator);
+        hydrate_translator_secret(translator, &secret_get);
     }
 
     CoreConfig {
@@ -119,13 +127,24 @@ pub fn load_core_config(storage: StoragePaths) -> CoreConfig {
 /// Saves non-secret fields of `config` into `data_dir/core-settings.json` and stores
 /// any sensitive credentials exclusively in OS secure storage.
 pub fn persist_core_config(data_dir: &Path, config: &CoreConfig) -> CoreResult<()> {
+    persist_core_config_with(data_dir, config, platform::secret_set)
+}
+
+fn persist_core_config_with<F>(
+    data_dir: &Path,
+    config: &CoreConfig,
+    secret_set: F,
+) -> CoreResult<()>
+where
+    F: Fn(&str, &str) -> CoreResult<()>,
+{
     let mut sanitized_network = config.network.clone();
     if let ProxyConfig::Custom {
         ref mut password, ..
     } = sanitized_network.proxy
     {
         if let Some(pw) = password.as_deref().filter(|s| !s.trim().is_empty()) {
-            platform::secret_set(SECRET_PROXY_PASSWORD, pw)?;
+            secret_set(SECRET_PROXY_PASSWORD, pw)?;
         }
         *password = None;
     }
@@ -133,7 +152,7 @@ pub fn persist_core_config(data_dir: &Path, config: &CoreConfig) -> CoreResult<(
     let mut sanitized_profiles = Vec::with_capacity(config.llm_profiles.len());
     for profile in &config.llm_profiles {
         if !profile.api_key.trim().is_empty() {
-            platform::secret_set(&llm_secret_key(&profile.id), &profile.api_key)?;
+            secret_set(&llm_secret_key(&profile.id), &profile.api_key)?;
         }
         let mut copy = profile.clone();
         copy.api_key.clear();
@@ -141,7 +160,7 @@ pub fn persist_core_config(data_dir: &Path, config: &CoreConfig) -> CoreResult<(
     }
 
     let sanitized_translator = match &config.active_translator {
-        Some(t) => Some(store_and_strip_translator_secret(t)?),
+        Some(t) => Some(store_and_strip_translator_secret(t, &secret_set)?),
         None => None,
     };
 
@@ -264,11 +283,14 @@ fn extract_translator_key(cfg: &TranslatorConfig) -> Option<String> {
     }
 }
 
-fn hydrate_translator_secret(cfg: &mut TranslatorConfig) {
+fn hydrate_translator_secret<F>(cfg: &mut TranslatorConfig, secret_get: &F)
+where
+    F: Fn(&str) -> CoreResult<Option<String>>,
+{
     let Some(secret_key) = translator_secret_key(cfg) else {
         return;
     };
-    let Ok(Some(secret)) = platform::secret_get(&secret_key) else {
+    let Ok(Some(secret)) = secret_get(&secret_key) else {
         return;
     };
 
@@ -289,11 +311,17 @@ fn hydrate_translator_secret(cfg: &mut TranslatorConfig) {
     }
 }
 
-fn store_and_strip_translator_secret(cfg: &TranslatorConfig) -> CoreResult<TranslatorConfig> {
+fn store_and_strip_translator_secret<F>(
+    cfg: &TranslatorConfig,
+    secret_set: &F,
+) -> CoreResult<TranslatorConfig>
+where
+    F: Fn(&str, &str) -> CoreResult<()>,
+{
     if let (Some(key_name), Some(secret)) =
         (translator_secret_key(cfg), extract_translator_key(cfg))
     {
-        platform::secret_set(&key_name, &secret)?;
+        secret_set(&key_name, &secret)?;
     }
 
     let stripped = match cfg {
@@ -323,4 +351,132 @@ fn store_and_strip_translator_secret(cfg: &TranslatorConfig) -> CoreResult<Trans
         },
     };
     Ok(stripped)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use lyrics_types::{LlmKind, ProxyScheme};
+
+    use super::*;
+
+    #[test]
+    fn persist_strips_all_plaintext_secrets_from_disk_and_load_hydrates_them_back() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("lyrics_anywhere_cfg_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+
+        let storage = StoragePaths {
+            cache_dir: tmp_dir.join("cache").to_string_lossy().to_string(),
+            data_dir: tmp_dir.join("data").to_string_lossy().to_string(),
+            assets_dir: tmp_dir.join("assets").to_string_lossy().to_string(),
+        };
+
+        let original = CoreConfig {
+            schema_version: CONTRACT_SCHEMA_VERSION,
+            storage: storage.clone(),
+            network: NetConfig {
+                proxy: ProxyConfig::Custom {
+                    scheme: ProxyScheme::Socks5,
+                    host: "127.0.0.1".to_string(),
+                    port: 7890,
+                    username: Some("proxyuser".to_string()),
+                    password: Some("proxy-super-secret".to_string()),
+                },
+                ..NetConfig::default()
+            },
+            annotator: AnnotatorConfig::default(),
+            target_lang: "zh-CN".to_string(),
+            active_translator: Some(TranslatorConfig::DeepL {
+                api_key: "deepl-super-secret".to_string(),
+                endpoint: None,
+            }),
+            llm_profiles: vec![LlmProfile {
+                id: "gemini-main".to_string(),
+                display_name: "Gemini".to_string(),
+                kind: LlmKind::GeminiNative,
+                base_url: "https://generativelanguage.googleapis.com".to_string(),
+                api_key: "gemini-super-secret".to_string(),
+                model: "gemini-2.5-flash".to_string(),
+                temperature: 0.3,
+                max_tokens: Some(2048),
+            }],
+            default_llm_profile_id: Some("gemini-main".to_string()),
+        };
+
+        let vault: Mutex<HashMap<String, String>> = Mutex::new(HashMap::new());
+        let data_dir = PathBuf::from(&storage.data_dir);
+
+        persist_core_config_with(&data_dir, &original, |k, v| {
+            vault.lock().unwrap().insert(k.to_string(), v.to_string());
+            Ok(())
+        })
+        .expect("persist config");
+
+        // Plaintext secrets must NEVER appear inside core-settings.json on disk.
+        let on_disk = fs::read_to_string(settings_path(&data_dir)).expect("read json");
+        assert!(!on_disk.contains("proxy-super-secret"));
+        assert!(!on_disk.contains("deepl-super-secret"));
+        assert!(!on_disk.contains("gemini-super-secret"));
+
+        // Re-hydrating via load_core_config_with must restore all secrets in memory.
+        let loaded = load_core_config_with(storage, |k| Ok(vault.lock().unwrap().get(k).cloned()));
+        assert_eq!(loaded, original);
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn merge_helpers_preserve_existing_secrets_when_ui_omits_them() {
+        let existing_profiles = vec![LlmProfile {
+            id: "deepseek".to_string(),
+            display_name: "DeepSeek".to_string(),
+            kind: LlmKind::OpenAiCompatible,
+            base_url: "https://api.deepseek.com/v1".to_string(),
+            api_key: "sk-keep-me".to_string(),
+            model: "deepseek-chat".to_string(),
+            temperature: 0.3,
+            max_tokens: None,
+        }];
+        let incoming_profiles = vec![LlmProfile {
+            model: "deepseek-reasoner".to_string(),
+            api_key: String::new(),
+            ..existing_profiles[0].clone()
+        }];
+        let merged = merge_existing_llm_secrets(&existing_profiles, incoming_profiles);
+        assert_eq!(merged[0].api_key, "sk-keep-me");
+        assert_eq!(merged[0].model, "deepseek-reasoner");
+
+        let existing_net = NetConfig {
+            proxy: ProxyConfig::Custom {
+                scheme: ProxyScheme::Http,
+                host: "127.0.0.1".to_string(),
+                port: 7890,
+                username: Some("u".to_string()),
+                password: Some("pw-keep".to_string()),
+            },
+            ..NetConfig::default()
+        };
+        let incoming_net = NetConfig {
+            proxy: ProxyConfig::Custom {
+                scheme: ProxyScheme::Http,
+                host: "127.0.0.1".to_string(),
+                port: 7891,
+                username: Some("u".to_string()),
+                password: None,
+            },
+            ..NetConfig::default()
+        };
+        let merged_net = merge_existing_proxy_secret(&existing_net, incoming_net);
+        match merged_net.proxy {
+            ProxyConfig::Custom { port, password, .. } => {
+                assert_eq!(port, 7891);
+                assert_eq!(password.as_deref(), Some("pw-keep"));
+            }
+            _ => panic!("expected Custom proxy"),
+        }
+    }
 }

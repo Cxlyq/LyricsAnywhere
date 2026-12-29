@@ -1,6 +1,7 @@
 //! Linux desktop platform adapter (XDG storage paths, D-Bus MPRIS2 media monitor,
-//! click-through hook, and upcoming Secret Service / Wayland portal integrations).
+//! Secret Service credential store, click-through hook, and upcoming Wayland portal integrations).
 
+pub mod credential_store;
 pub mod mpris;
 
 use std::env;
@@ -72,17 +73,17 @@ pub fn start_media_monitor(engine: Arc<LyricsEngine>, ignored_apps: IgnoredAppsP
     mpris::start_mpris_monitor(engine, ignored_apps);
 }
 
-/// Stub secret getter until Linux Secret Service (`libsecret`) adapter is implemented.
-pub fn secret_get(_account: &str) -> CoreResult<Option<String>> {
-    Ok(None)
+/// Retrieves an API key or secret from Linux Secret Service (GNOME Keyring / KWallet).
+pub fn secret_get(account: &str) -> CoreResult<Option<String>> {
+    credential_store::get_secret(account)
 }
 
-/// Stub secret setter until Linux Secret Service (`libsecret`) adapter is implemented.
-pub fn secret_set(_account: &str, _value: &str) -> CoreResult<()> {
-    Ok(())
+/// Persists an API key or secret in Linux Secret Service (GNOME Keyring / KWallet).
+pub fn secret_set(account: &str, value: &str) -> CoreResult<()> {
+    credential_store::set_secret(account, value)
 }
 
-/// Stub secret remover until Linux Secret Service (`libsecret`) adapter is implemented.
-pub fn secret_delete(_account: &str) -> CoreResult<()> {
-    Ok(())
+/// Removes an API key or secret from Linux Secret Service (GNOME Keyring / KWallet).
+pub fn secret_delete(account: &str) -> CoreResult<()> {
+    credential_store::delete_secret(account)
 }
