@@ -138,6 +138,6 @@ gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
 
 ### 3.4 GitHub Release 自动化发布流（`.github/workflows/release.yml`）
 推送 `v*` 标签（如仅发布 Linux 预览版的 `v0.1.0-linux.1`，或全桌面正式版 `v0.1.0`）会自动触发 `.github/workflows/release.yml`：
-1. 校验标签版本号与 `desktop/package.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 完全一致。
+1. 按 SemVer 2.0.0（`https://semver.org/`）严格校验标签语法，并要求去掉前缀 `v` 后的完整版本号（含预发布后缀如 `0.1.0-linux.1`）与 `desktop/package.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 完全一致。
 2. 在 `ubuntu-24.04` 构建 `.deb`、`.AppImage` 与独立扩展包 `lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip`（当标签不含 `-linux` 或手动在 `workflow_dispatch` 勾选 `include_windows` 时，同时在 `windows-latest` 构建 Windows NSIS 安装包）。
 3. 自动生成 `SHA256SUMS.txt` 并创建 **Draft GitHub Release**（带 `-` 的标签自动标记为 Pre-release），待维护者在 GitHub 页面核验产物与说明后再手动点击发布。

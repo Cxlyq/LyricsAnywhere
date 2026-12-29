@@ -44,10 +44,19 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
 
-          BASE_VERSION="${TAG#v}"
-          BASE_VERSION="${BASE_VERSION%%-*}"
+          EXPECTED_VERSION="${TAG#v}"
 
-          if [[ "${TAG}" == *"-"* ]]; then
+          # Enforce strict SemVer 2.0.0 syntax (https://semver.org/) on the tag version.
+          node -e '
+            const v = process.argv[1];
+            const semverRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
+            if (!semverRe.test(v)) {
+              console.error(`Error: "${v}" is not a valid Semantic Version 2.0.0 string.`);
+              process.exit(1);
+            }
+          ' "${EXPECTED_VERSION}"
+
+          if [[ "${EXPECTED_VERSION}" == *"-"* ]]; then
             IS_PRERELEASE="true"
           else
             IS_PRERELEASE="false"
@@ -65,11 +74,11 @@ jobs:
           TAURI_VER="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
           CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' desktop/src-tauri/Cargo.toml | head -n 1)"
 
-          echo "Tag: ${TAG} (base semver: ${BASE_VERSION})"
+          echo "Tag: ${TAG} (expected SemVer: ${EXPECTED_VERSION})"
           echo "Versions -> package.json=${PKG_VER}, tauri.conf.json=${TAURI_VER}, Cargo.toml=${CARGO_VER}"
 
-          if [[ "${PKG_VER}" != "${BASE_VERSION}" || "${TAURI_VER}" != "${BASE_VERSION}" || "${CARGO_VER}" != "${BASE_VERSION}" ]]; then
-            echo "Error: release tag base version (${BASE_VERSION}) does not match desktop manifest versions." >&2
+          if [[ "${PKG_VER}" != "${EXPECTED_VERSION}" || "${TAURI_VER}" != "${EXPECTED_VERSION}" || "${CARGO_VER}" != "${EXPECTED_VERSION}" ]]; then
+            echo "Error: release tag SemVer (${EXPECTED_VERSION}) must strictly match desktop manifest versions." >&2
             exit 1
           fi
 
@@ -256,6 +265,12 @@ jobs:
 
           Japanese dictionaries (IPADIC / UniDic) are downloaded on demand inside **Assets & Storage** to keep the app bundle minimal.
           EOF
+
+          # If a previous Draft release for this tag exists, delete and recreate it so stale
+          # filenames from earlier draft runs never remain attached. Never delete published releases.
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq '.isDraft' 2>/dev/null | grep -q '^true$'; then
+            gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes
+          fi
 
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist-all/* --clobber --repo "${GITHUB_REPOSITORY}"
