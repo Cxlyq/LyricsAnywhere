@@ -124,6 +124,7 @@ pub fn run() {
             commands::get_core_settings_view,
             commands::update_network_config,
             commands::test_connectivity,
+            commands::test_llm_connectivity,
             commands::update_annotator_config,
             commands::save_llm_profiles,
             commands::save_active_translator,

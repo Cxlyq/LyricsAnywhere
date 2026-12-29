@@ -763,6 +763,15 @@ export function createMockBridge(): DesktopBridge {
       return 84;
     },
 
+    async testLlmConnectivity(profile) {
+      await new Promise((r) => setTimeout(r, 220));
+      return {
+        latencyMs: 218,
+        model: profile.model || "gemini-2.5-flash",
+        replyPreview: "OK",
+      };
+    },
+
     async updateAnnotatorConfig(next) {
       annotatorConfig = { ...next };
       const bundle = MOCK_TRACKS[trackIdx];

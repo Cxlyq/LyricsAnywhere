@@ -28,6 +28,7 @@ export const en = {
   // Common actions & states
   "common.dismiss": "Dismiss",
   "common.cancel": "Cancel",
+  "common.retry": "Retry",
   "common.save": "Save",
   "common.search": "Search",
   "common.searching": "Searching...",
@@ -50,11 +51,16 @@ export const en = {
 
   // AI Explainer panel
   "explainer.title": "AI Line Explainer",
+  "explainer.targetLine": "Selected Line",
+  "explainer.thinkingTitle": "AI is analyzing this line...",
+  "explainer.thinkingSubtitle":
+    "Breaking down vocabulary, grammar, and lyrical nuance",
   "explainer.literal": "Literal",
   "explainer.idiomatic": "Idiomatic",
   "explainer.vocabulary": "Vocabulary",
   "explainer.grammar": "Grammar",
   "explainer.culturalNote": "Cultural Note",
+  "explainer.fallbackHeading": "Explanation",
   "explainer.emptyHint":
     "Select any lyric line on the left to trigger on-demand LLM analysis.",
 
@@ -132,6 +138,10 @@ export const en = {
   "network.apiKeyKeepPlaceholder": "Leave blank to keep stored key",
   "network.apiKeyEnterPlaceholder": "Enter API key",
   "network.saveLlm": "Save LLM Profile",
+  "network.testLlm": "Test LLM",
+  "network.testingLlm": "Sending hello probe to LLM...",
+  "network.llmConnected": "Connected in {ms} ms · Reply: {reply}",
+  "network.llmProbeFailed": "LLM test failed: {error}",
 
   "network.translatorTitle": "Translation Provider",
   "network.translatorProvider": "Provider",

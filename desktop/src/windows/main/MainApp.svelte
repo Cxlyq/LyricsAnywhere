@@ -36,6 +36,9 @@
   let coreSettings = $state<CoreSettingsView | null>(null);
   let connectivityMsg = $state<string>("");
   let connectivityTone = $state<"idle" | "ok" | "err">("idle");
+  let llmProbeMsg = $state<string>("");
+  let llmProbeTone = $state<"idle" | "ok" | "err">("idle");
+  let isProbingLlm = $state<boolean>(false);
 
   // Floating toast queue (replaces layout-shifting top banner)
   let toasts = $state<ToastItem[]>([]);
@@ -79,6 +82,15 @@
 
   let playbackStatus = $derived(playbackStore.syncSnapshot?.status ?? "stopped");
   let activeLineIndex = $derived(playbackStore.syncSnapshot?.activeLineIndex);
+  let explanationHasStructured = $derived(
+    Boolean(
+      explainerStore.explanation &&
+        (explainerStore.explanation.literalTranslation.trim() ||
+          explainerStore.explanation.idiomaticTranslation.trim() ||
+          explainerStore.explanation.vocabulary.length > 0 ||
+          explainerStore.explanation.grammarPoints.length > 0),
+    ),
+  );
   let currentTabTitle = $derived(
     activeTab === "lyrics"
       ? i18n.t("nav.lyrics")
@@ -241,13 +253,16 @@
 
   async function requestExplain(line: LyricLine): Promise<void> {
     if (!playbackStore.lyrics || !playbackStore.activeTrack) return;
+    if (explainerStore.isStreaming && explainerStore.activeRequestId) {
+      void bridge.cancelExplain(explainerStore.activeRequestId);
+    }
     const lines = playbackStore.lyrics.lines;
     const pos = lines.findIndex((item) => item.index === line.index);
     const prevLines = lines.slice(Math.max(0, pos - 2), pos).map((l) => l.text);
     const nextLines = lines.slice(pos + 1, pos + 3).map((l) => l.text);
     const requestId = `req-${Date.now()}-${line.index}`;
 
-    explainerStore.startRequest(requestId, line.text);
+    explainerStore.startRequest(requestId, line);
     try {
       await bridge.explainLine({
         requestId,
@@ -261,7 +276,7 @@
         stream: true,
       });
     } catch (err) {
-      explainerStore.fail(err as CoreError);
+      explainerStore.fail(requestId, err as CoreError);
     }
   }
 
@@ -394,25 +409,46 @@
     pushToast(i18n.t("banner.annotatorSaved"), "success");
   }
 
+  function buildCurrentLlmProfile() {
+    return {
+      id: coreSettings?.defaultLlmProfileId ?? "default-llm",
+      displayName: llmModel.trim() || "Default LLM",
+      kind: llmKind,
+      baseUrl: llmBaseUrl.trim(),
+      apiKey: llmApiKey.trim(),
+      model: llmModel.trim(),
+      temperature: 0.3,
+    };
+  }
+
   async function saveLlmProfile(): Promise<void> {
-    await bridge.saveLlmProfiles(
-      [
-        {
-          id: "default-llm",
-          displayName: llmModel || "Default LLM",
-          kind: llmKind,
-          baseUrl: llmBaseUrl.trim(),
-          apiKey: llmApiKey.trim(),
-          model: llmModel.trim(),
-          temperature: 0.3,
-          maxTokens: 2048,
-        },
-      ],
-      "default-llm",
-    );
+    const profile = buildCurrentLlmProfile();
+    await bridge.saveLlmProfiles([profile], profile.id);
     llmApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
     pushToast(i18n.t("banner.llmSaved"), "success");
+  }
+
+  async function probeLlm(): Promise<void> {
+    if (isProbingLlm) return;
+    isProbingLlm = true;
+    llmProbeTone = "idle";
+    llmProbeMsg = i18n.t("network.testingLlm");
+    try {
+      const result = await bridge.testLlmConnectivity(buildCurrentLlmProfile());
+      llmProbeTone = "ok";
+      llmProbeMsg = i18n.t("network.llmConnected", {
+        ms: result.latencyMs,
+        reply: result.replyPreview,
+      });
+    } catch (err) {
+      llmProbeTone = "err";
+      llmProbeMsg = i18n.t("network.llmProbeFailed", {
+        error: i18n.tError(err),
+      });
+    } finally {
+      isProbingLlm = false;
+    }
   }
 
   async function saveTranslator(): Promise<void> {
@@ -813,7 +849,10 @@
                           type="button"
                           class={[
                             "lyric-row",
-                            { current: activeLineIndex === line.index },
+                            {
+                              current: activeLineIndex === line.index,
+                              selected: explainerStore.targetLineIndex === line.index,
+                            },
                           ]}
                           onclick={() => void requestExplain(line)}
                         >
@@ -862,18 +901,83 @@
             </div>
 
             <div class="pane-scroll la-scroll">
-              {#if explainerStore.error}
-                <div class="alert-error">{i18n.tError(explainerStore.error)}</div>
+              {#if explainerStore.isStreaming}
+                <div class="explain-stack">
+                  {#if explainerStore.targetLineText}
+                    <div class="explain-target-quote">
+                      <span class="section-kicker">{i18n.t("explainer.targetLine")}</span>
+                      <p>{explainerStore.targetLineText}</p>
+                    </div>
+                  {/if}
+
+                  <div class="thinking-card" role="status" aria-live="polite">
+                    <div class="thinking-header">
+                      <div class="thinking-orb" aria-hidden="true">
+                        <svg class="thinking-sparkle" viewBox="0 0 24 24" width="18" height="18" fill="none">
+                          <path
+                            d="M12 2.5C13.1 7.6 16.4 10.9 21.5 12C16.4 13.1 13.1 16.4 12 21.5C10.9 16.4 7.6 13.1 2.5 12C7.6 10.9 10.9 7.6 12 2.5Z"
+                            fill="currentColor"
+                          />
+                        </svg>
+                      </div>
+                      <div class="thinking-copy">
+                        <strong class="thinking-title">{i18n.t("explainer.thinkingTitle")}</strong>
+                        <span class="muted">{i18n.t("explainer.thinkingSubtitle")}</span>
+                      </div>
+                    </div>
+
+                    <div class="shimmer-stack" aria-hidden="true">
+                      <div class="shimmer-line w-85"></div>
+                      <div class="shimmer-line w-100"></div>
+                      <div class="shimmer-line w-65"></div>
+                    </div>
+                  </div>
+                </div>
+              {:else if explainerStore.error}
+                <div class="explain-stack">
+                  {#if explainerStore.targetLineText}
+                    <div class="explain-target-quote">
+                      <span class="section-kicker">{i18n.t("explainer.targetLine")}</span>
+                      <p>{explainerStore.targetLineText}</p>
+                    </div>
+                  {/if}
+                  <div class="alert-error">{i18n.tError(explainerStore.error)}</div>
+                  {#if explainerStore.lastRequestedLine}
+                    <div class="action-row">
+                      <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={() =>
+                          explainerStore.lastRequestedLine &&
+                          void requestExplain(explainerStore.lastRequestedLine)}
+                      >
+                        {i18n.t("common.retry")}
+                      </button>
+                    </div>
+                  {/if}
+                </div>
               {:else if explainerStore.explanation}
                 <div class="explain-stack">
-                  <div class="explain-block">
-                    <span class="section-kicker">{i18n.t("explainer.literal")}</span>
-                    <p>{explainerStore.explanation.literalTranslation}</p>
-                  </div>
-                  <div class="explain-block accent">
-                    <span class="section-kicker">{i18n.t("explainer.idiomatic")}</span>
-                    <p>{explainerStore.explanation.idiomaticTranslation}</p>
-                  </div>
+                  {#if explainerStore.targetLineText}
+                    <div class="explain-target-quote">
+                      <span class="section-kicker">{i18n.t("explainer.targetLine")}</span>
+                      <p>{explainerStore.targetLineText}</p>
+                    </div>
+                  {/if}
+
+                  {#if explainerStore.explanation.literalTranslation.trim()}
+                    <div class="explain-block">
+                      <span class="section-kicker">{i18n.t("explainer.literal")}</span>
+                      <p>{explainerStore.explanation.literalTranslation}</p>
+                    </div>
+                  {/if}
+
+                  {#if explainerStore.explanation.idiomaticTranslation.trim()}
+                    <div class="explain-block accent">
+                      <span class="section-kicker">{i18n.t("explainer.idiomatic")}</span>
+                      <p>{explainerStore.explanation.idiomaticTranslation}</p>
+                    </div>
+                  {/if}
 
                   {#if explainerStore.explanation.vocabulary.length > 0}
                     <div class="explain-section">
@@ -917,9 +1021,14 @@
                       <p>{explainerStore.explanation.culturalNote}</p>
                     </div>
                   {/if}
+
+                  {#if !explanationHasStructured && explainerStore.explanation.rawMarkdown.trim()}
+                    <div class="explain-block">
+                      <span class="section-kicker">{i18n.t("explainer.fallbackHeading")}</span>
+                      <pre class="stream-box">{explainerStore.explanation.rawMarkdown}</pre>
+                    </div>
+                  {/if}
                 </div>
-              {:else if explainerStore.streamingMarkdown}
-                <pre class="stream-box">{explainerStore.streamingMarkdown}</pre>
               {:else}
                 <div class="empty-state">
                   <p class="muted">{i18n.t("explainer.emptyHint")}</p>
@@ -1215,6 +1324,27 @@
                 <button type="button" class="btn-primary" onclick={() => void saveLlmProfile()}>
                   {i18n.t("network.saveLlm")}
                 </button>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  disabled={isProbingLlm}
+                  onclick={() => void probeLlm()}
+                >
+                  {isProbingLlm ? i18n.t("common.working") : i18n.t("network.testLlm")}
+                </button>
+                {#if llmProbeMsg}
+                  <span
+                    class={[
+                      "probe-msg",
+                      {
+                        ok: llmProbeTone === "ok",
+                        err: llmProbeTone === "err",
+                      },
+                    ]}
+                  >
+                    {llmProbeMsg}
+                  </span>
+                {/if}
               </div>
             </section>
 
@@ -1967,11 +2097,154 @@
     color: var(--text-secondary);
   }
 
+  .lyric-row.selected {
+    border-color: var(--accent-border);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
   /* AI Explainer Content */
   .explain-stack {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+  }
+
+  .explain-target-quote {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    border-left: 3px solid var(--accent);
+  }
+
+  .explain-target-quote p {
+    margin: 4px 0 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .thinking-card {
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent) 8%, var(--surface-subtle)),
+      var(--surface-subtle)
+    );
+    border: 1px solid var(--accent-border);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .thinking-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .thinking-orb {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
+    animation: la-orb-breathe 2.2s ease-in-out infinite;
+  }
+
+  .thinking-sparkle {
+    animation: la-sparkle-spin 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .thinking-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .thinking-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .shimmer-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .shimmer-line {
+    height: 11px;
+    border-radius: 999px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--text-tertiary) 14%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 26%, transparent) 50%,
+      color-mix(in srgb, var(--text-tertiary) 14%, transparent) 100%
+    );
+    background-size: 220% 100%;
+    animation: la-shimmer 1.6s ease-in-out infinite;
+  }
+
+  .shimmer-line.w-100 {
+    width: 100%;
+  }
+
+  .shimmer-line.w-85 {
+    width: 85%;
+  }
+
+  .shimmer-line.w-65 {
+    width: 65%;
+  }
+
+  @keyframes la-orb-breathe {
+    0%,
+    100% {
+      transform: scale(1);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 30%, transparent);
+    }
+    50% {
+      transform: scale(1.06);
+      box-shadow: 0 0 0 8px transparent;
+    }
+  }
+
+  @keyframes la-sparkle-spin {
+    0% {
+      transform: rotate(0deg) scale(0.92);
+      opacity: 0.85;
+    }
+    50% {
+      transform: rotate(180deg) scale(1.08);
+      opacity: 1;
+    }
+    100% {
+      transform: rotate(360deg) scale(0.92);
+      opacity: 0.85;
+    }
+  }
+
+  @keyframes la-shimmer {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thinking-orb,
+    .thinking-sparkle,
+    .shimmer-line {
+      animation: none;
+    }
   }
 
   .explain-block {

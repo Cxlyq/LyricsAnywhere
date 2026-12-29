@@ -362,6 +362,11 @@ fn extract_gemini_text(value: &Value) -> Option<String> {
     let parts = value.pointer("/candidates/0/content/parts")?.as_array()?;
     let mut combined = String::new();
     for part in parts {
+        // Gemini 2.5+ thinking models emit internal thought chunks marked `"thought": true`.
+        // Skip them so reasoning prose never contaminates structured JSON responses.
+        if part.get("thought").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
         if let Some(text) = part.get("text").and_then(Value::as_str) {
             combined.push_str(text);
         }
@@ -394,7 +399,7 @@ impl AnthropicProvider {
     fn build_payload(&self, req: &LlmCompletionRequest, stream: bool) -> Value {
         json!({
             "model": self.profile.model,
-            "max_tokens": self.profile.max_tokens.unwrap_or(2048),
+            "max_tokens": self.profile.max_tokens.unwrap_or(4096),
             "temperature": self.profile.temperature,
             "stream": stream,
             "system": req.system_prompt,

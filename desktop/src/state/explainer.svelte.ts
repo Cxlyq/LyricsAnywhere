@@ -6,33 +6,41 @@ import type {
   CoreError,
   CoreEvent,
   LineExplanation,
+  LyricLine,
 } from "../types/core";
 
 class ExplainerStore {
   activeRequestId = $state<string | null>(null);
+  targetLineIndex = $state<number | null>(null);
   targetLineText = $state<string>("");
+  lastRequestedLine = $state<LyricLine | null>(null);
   streamingMarkdown = $state<string>("");
   explanation = $state<LineExplanation | null>(null);
   isStreaming = $state<boolean>(false);
   error = $state<CoreError | null>(null);
 
-  startRequest(requestId: string, targetLineText: string): void {
+  startRequest(requestId: string, line: LyricLine): void {
     this.activeRequestId = requestId;
-    this.targetLineText = targetLineText;
+    this.targetLineIndex = line.index;
+    this.targetLineText = line.text;
+    this.lastRequestedLine = line;
     this.streamingMarkdown = "";
     this.explanation = null;
     this.isStreaming = true;
     this.error = null;
   }
 
-  fail(error: CoreError): void {
+  fail(requestId: string, error: CoreError): void {
+    if (this.activeRequestId !== requestId) return;
     this.isStreaming = false;
     this.error = error;
   }
 
   reset(): void {
     this.activeRequestId = null;
+    this.targetLineIndex = null;
     this.targetLineText = "";
+    this.lastRequestedLine = null;
     this.streamingMarkdown = "";
     this.explanation = null;
     this.isStreaming = false;

@@ -26,6 +26,7 @@ export const ja: MessageCatalog = {
   // Common actions & states
   "common.dismiss": "閉じる",
   "common.cancel": "キャンセル",
+  "common.retry": "再試行",
   "common.save": "保存",
   "common.search": "検索",
   "common.searching": "検索中...",
@@ -48,11 +49,15 @@ export const ja: MessageCatalog = {
 
   // AI Explainer panel
   "explainer.title": "AI 歌詞解説",
+  "explainer.targetLine": "選択中の歌詞",
+  "explainer.thinkingTitle": "AI がこのフレーズを解析中...",
+  "explainer.thinkingSubtitle": "語彙・文法・ニュアンスを整理しています",
   "explainer.literal": "直訳",
   "explainer.idiomatic": "意訳",
   "explainer.vocabulary": "語彙",
   "explainer.grammar": "文法ポイント",
   "explainer.culturalNote": "背景・ニュアンス",
+  "explainer.fallbackHeading": "解説",
   "explainer.emptyHint":
     "左側の歌詞行をクリックすると、AI による詳細な解説が表示されます。",
 
@@ -128,6 +133,10 @@ export const ja: MessageCatalog = {
   "network.apiKeyKeepPlaceholder": "空欄のままにすると保存済みのキーを維持します",
   "network.apiKeyEnterPlaceholder": "API キーを入力",
   "network.saveLlm": "LLM プロファイルを保存",
+  "network.testLlm": "LLM 接続テスト",
+  "network.testingLlm": "LLM へテストリクエストを送信中...",
+  "network.llmConnected": "接続成功（{ms} ms）・応答：{reply}",
+  "network.llmProbeFailed": "LLM 接続テスト失敗：{error}",
 
   "network.translatorTitle": "翻訳プロバイダー",
   "network.translatorProvider": "翻訳サービス",

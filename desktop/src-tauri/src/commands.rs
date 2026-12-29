@@ -5,9 +5,9 @@
 
 use lyrics_types::{
     AnnotationResult, AnnotatorConfig, AssetDescriptor, CacheScope, CoreError, CoreResult,
-    ErrorCode, ExplainLineRequest, LineExplanation, LlmProfile, LyricDocument,
-    LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats, TrackIdentity,
-    TranslatorConfig,
+    ErrorCode, ExplainLineRequest, LineExplanation, LlmConnectivityResult, LlmProfile,
+    LyricDocument, LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats,
+    TrackIdentity, TranslatorConfig,
 };
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
@@ -269,6 +269,23 @@ pub fn update_network_config(state: State<'_, AppState>, net_config: NetConfig) 
 pub async fn test_connectivity(state: State<'_, AppState>, target_url: String) -> CoreResult<u64> {
     let cancel = CancellationToken::new();
     state.engine.test_connectivity(&target_url, &cancel).await
+}
+
+#[tauri::command]
+pub async fn test_llm_connectivity(
+    state: State<'_, AppState>,
+    profile: LlmProfile,
+) -> CoreResult<LlmConnectivityResult> {
+    let existing = state.engine.config()?;
+    let merged = config_store::merge_existing_llm_secrets(&existing.llm_profiles, vec![profile]);
+    let target = merged.into_iter().next().ok_or_else(|| {
+        CoreError::new(
+            ErrorCode::InvalidConfig,
+            "No LLM profile provided for connectivity test",
+        )
+    })?;
+    let cancel = CancellationToken::new();
+    state.engine.test_llm_profile(&target, &cancel).await
 }
 
 #[tauri::command]

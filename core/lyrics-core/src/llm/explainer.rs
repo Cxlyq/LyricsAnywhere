@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use lyrics_types::{
-    CoreEvent, CoreResult, ExplainLineRequest, GrammarPoint, LineExplanation, VocabItem,
+    CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest, GrammarPoint, LineExplanation,
+    VocabItem,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -18,7 +19,9 @@ use crate::llm::provider::{LlmCompletionRequest, LlmProvider};
 use crate::storage::StorageManager;
 
 /// Prompt template version embedded in `cached_explanations` primary keys.
-pub const EXPLAINER_PROMPT_VERSION: &str = "explain-v1";
+/// Bumped to `explain-v2` after removing redundant `rawMarkdown` from the LLM JSON schema
+/// and hardening truncation detection so stale empty v1 cache rows are bypassed cleanly.
+pub const EXPLAINER_PROMPT_VERSION: &str = "explain-v2";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,15 +97,18 @@ impl LyricExplainer {
             provider.complete_text(&llm_req, cancel).await?
         };
 
-        // 3. Parse structured JSON with graceful Markdown fallback for smaller local models.
-        let explanation = parse_explanation_output(req, &raw_output);
+        // 3. Parse structured JSON, rejecting truncated/corrupted JSON and falling back to
+        //    Markdown only for intentional plain-prose responses from smaller local models.
+        let (explanation, should_cache) = parse_explanation_output(req, &raw_output)?;
 
-        // 4. Persist into cache.db and emit final ExplainCompleted event.
-        let _ = self.storage.cache().put_explanation(
-            &context_hash,
-            EXPLAINER_PROMPT_VERSION,
-            &explanation,
-        );
+        // 4. Persist valid structured explanations into cache.db and emit ExplainCompleted.
+        if should_cache {
+            let _ = self.storage.cache().put_explanation(
+                &context_hash,
+                EXPLAINER_PROMPT_VERSION,
+                &explanation,
+            );
+        }
         self.listener
             .on_event(CoreEvent::ExplainCompleted(explanation.clone()));
 
@@ -138,16 +144,16 @@ pub fn compute_explain_context_hash(req: &ExplainLineRequest) -> String {
 fn build_explain_prompt(req: &ExplainLineRequest) -> LlmCompletionRequest {
     let system_prompt = format!(
         "You are an expert Japanese language teacher and lyricist assistant. \
-         Explain the target lyric line clearly in {target_lang}, accounting for Japanese \
-         lyric conventions such as omitted subjects, poetic inversion, and colloquial contractions. \
-         Return ONLY a single JSON object matching this exact camelCase schema:\n\
+         Explain the target lyric line concisely and clearly in {target_lang}, accounting for \
+         Japanese lyric conventions such as omitted subjects, poetic inversion, and colloquial \
+         contractions. Return ONLY a single valid JSON object (no Markdown fences, no extra prose) \
+         matching this exact camelCase schema:\n\
          {{\n\
            \"literalTranslation\": string,\n\
            \"idiomaticTranslation\": string,\n\
            \"vocabulary\": [{{\"surface\": string, \"baseForm\": string, \"reading\": string, \"partOfSpeech\": string, \"meaning\": string}}],\n\
            \"grammarPoints\": [{{\"pattern\": string, \"explanation\": string, \"jlptLevel\": string | null}}],\n\
-           \"culturalNote\": string | null,\n\
-           \"rawMarkdown\": string\n\
+           \"culturalNote\": string | null\n\
          }}",
         target_lang = req.target_lang
     );
@@ -184,45 +190,97 @@ fn build_explain_prompt(req: &ExplainLineRequest) -> LlmCompletionRequest {
 }
 
 /// Extracts JSON (stripping optional Markdown code fences) and builds a [`LineExplanation`].
-/// Falls back cleanly to `raw_markdown` if the model produced non-JSON prose.
+///
+/// Returns `(explanation, should_cache)`:
+/// - Valid structured JSON -> `Ok((explanation, true))`.
+/// - Truncated or malformed JSON (e.g. hit token cap or dropped mid-stream) -> `Err(ProviderError)`.
+/// - Intentional plain-Markdown prose from smaller local models -> `Ok((fallback, false))`.
 pub(crate) fn parse_explanation_output(
     req: &ExplainLineRequest,
     raw_output: &str,
-) -> LineExplanation {
-    let candidate_json = extract_json_payload(raw_output);
-    if let Ok(parsed) = serde_json::from_str::<RawExplanationJson>(candidate_json) {
-        let raw_markdown = parsed
-            .raw_markdown
-            .as_deref()
-            .filter(|m| !m.trim().is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| render_fallback_markdown(&parsed));
-
-        return LineExplanation {
-            request_id: req.request_id.clone(),
-            lyric_doc_id: req.lyric_doc_id.clone(),
-            target_line_index: req.target_line_index,
-            literal_translation: parsed.literal_translation,
-            idiomatic_translation: parsed.idiomatic_translation,
-            vocabulary: parsed.vocabulary,
-            grammar_points: parsed.grammar_points,
-            cultural_note: parsed.cultural_note.filter(|n| !n.trim().is_empty()),
-            raw_markdown,
-        };
+) -> CoreResult<(LineExplanation, bool)> {
+    let trimmed = raw_output.trim();
+    if trimmed.is_empty() {
+        return Err(CoreError::retryable(
+            ErrorCode::ProviderError,
+            "LLM returned an empty explanation response",
+        ));
     }
 
-    // Graceful degradation for non-JSON responses.
-    LineExplanation {
-        request_id: req.request_id.clone(),
-        lyric_doc_id: req.lyric_doc_id.clone(),
-        target_line_index: req.target_line_index,
-        literal_translation: String::new(),
-        idiomatic_translation: String::new(),
-        vocabulary: Vec::new(),
-        grammar_points: Vec::new(),
-        cultural_note: None,
-        raw_markdown: raw_output.trim().to_string(),
+    let candidate_json = extract_json_payload(trimmed);
+    match serde_json::from_str::<RawExplanationJson>(candidate_json) {
+        Ok(parsed) => {
+            let has_structured = !parsed.literal_translation.trim().is_empty()
+                || !parsed.idiomatic_translation.trim().is_empty()
+                || !parsed.vocabulary.is_empty()
+                || !parsed.grammar_points.is_empty();
+            let raw_markdown = parsed
+                .raw_markdown
+                .as_deref()
+                .filter(|m| !m.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| render_fallback_markdown(&parsed));
+
+            if !has_structured && raw_markdown.trim().is_empty() {
+                return Err(CoreError::retryable(
+                    ErrorCode::ProviderError,
+                    "LLM returned an empty structured explanation",
+                ));
+            }
+
+            Ok((
+                LineExplanation {
+                    request_id: req.request_id.clone(),
+                    lyric_doc_id: req.lyric_doc_id.clone(),
+                    target_line_index: req.target_line_index,
+                    literal_translation: parsed.literal_translation.trim().to_string(),
+                    idiomatic_translation: parsed.idiomatic_translation.trim().to_string(),
+                    vocabulary: parsed.vocabulary,
+                    grammar_points: parsed.grammar_points,
+                    cultural_note: parsed
+                        .cultural_note
+                        .map(|n| n.trim().to_string())
+                        .filter(|n| !n.is_empty()),
+                    raw_markdown,
+                },
+                has_structured,
+            ))
+        }
+        Err(parse_err) => {
+            if looks_like_truncated_or_broken_json(trimmed) {
+                return Err(CoreError::retryable(
+                    ErrorCode::ProviderError,
+                    "LLM response was truncated or returned malformed JSON before completion",
+                )
+                .with_detail(parse_err.to_string()));
+            }
+
+            // Graceful degradation for non-JSON Markdown responses from smaller local models.
+            Ok((
+                LineExplanation {
+                    request_id: req.request_id.clone(),
+                    lyric_doc_id: req.lyric_doc_id.clone(),
+                    target_line_index: req.target_line_index,
+                    literal_translation: String::new(),
+                    idiomatic_translation: String::new(),
+                    vocabulary: Vec::new(),
+                    grammar_points: Vec::new(),
+                    cultural_note: None,
+                    raw_markdown: trimmed.to_string(),
+                },
+                false,
+            ))
+        }
     }
+}
+
+fn looks_like_truncated_or_broken_json(trimmed: &str) -> bool {
+    trimmed.starts_with('{')
+        || trimmed.starts_with("```json")
+        || trimmed.starts_with("```JSON")
+        || trimmed.contains("\"literalTranslation\"")
+        || trimmed.contains("\"idiomaticTranslation\"")
+        || trimmed.contains("\"grammarPoints\"")
 }
 
 /// Strips optional ```json ... ``` Markdown fences and isolates the outermost JSON object.
