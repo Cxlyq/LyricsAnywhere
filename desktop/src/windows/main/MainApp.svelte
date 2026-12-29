@@ -79,6 +79,7 @@
   let searchKeyword = $state<string>("");
   let searchCandidates = $state<LyricsSearchCandidate[]>([]);
   let isSearching = $state<boolean>(false);
+  let searchAnchorEl = $state<HTMLDivElement | null>(null);
 
   let playbackStatus = $derived(playbackStore.syncSnapshot?.status ?? "stopped");
   let activeLineIndex = $derived(playbackStore.syncSnapshot?.activeLineIndex);
@@ -118,6 +119,38 @@
       dismissToast(oldestId);
     }, 4500);
     return () => window.clearTimeout(timer);
+  });
+
+  // Light-dismiss search candidate popover on outside click or Escape key
+  $effect(() => {
+    if (searchCandidates.length === 0) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (searchAnchorEl && target && searchAnchorEl.contains(target)) {
+        return;
+      }
+      searchCandidates = [];
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        searchCandidates = [];
+      }
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  });
+
+  // Dismiss stale manual search candidates when active track changes
+  $effect(() => {
+    void playbackStore.activeTrackFingerprint;
+    searchCandidates = [];
   });
 
   // Smoothly auto-center active lyric line inside its independent scroll container
@@ -793,43 +826,59 @@
             </div>
 
             {#if playbackStore.activeTrack}
-              <div class="search-bar">
-                <input
-                  type="text"
-                  bind:value={searchKeyword}
-                  placeholder={i18n.t("lyrics.manualSearchPlaceholder")}
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") void runManualSearch();
-                  }}
-                />
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  disabled={isSearching}
-                  onclick={() => void runManualSearch()}
-                >
-                  {isSearching ? i18n.t("common.searching") : i18n.t("common.search")}
-                </button>
-              </div>
-            {/if}
-
-            {#if searchCandidates.length > 0}
-              <div class="candidate-drawer la-scroll">
-                {#each searchCandidates as cand (cand.candidateId)}
+              <div class="search-anchor" bind:this={searchAnchorEl}>
+                <div class="search-bar">
+                  <input
+                    type="text"
+                    bind:value={searchKeyword}
+                    placeholder={i18n.t("lyrics.manualSearchPlaceholder")}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter") void runManualSearch();
+                    }}
+                  />
                   <button
                     type="button"
-                    class="candidate-row"
-                    onclick={() => void bindCandidate(cand)}
+                    class="btn-secondary"
+                    disabled={isSearching}
+                    onclick={() => void runManualSearch()}
                   >
-                    <span class="lyric-main">
-                      {cand.title} — {cand.artist}
-                      <span class="tag-pill">
-                        {cand.isSynced ? i18n.t("common.synced") : i18n.t("common.plain")}
-                      </span>
-                    </span>
-                    <span class="lyric-sub">{cand.album ?? cand.sourceProvider}</span>
+                    {isSearching ? i18n.t("common.searching") : i18n.t("common.search")}
                   </button>
-                {/each}
+                </div>
+
+                {#if searchCandidates.length > 0}
+                  <div class="candidate-popover" role="region" aria-label={i18n.t("common.search")}>
+                    <div class="candidate-popover-head">
+                      <span class="section-kicker">{searchCandidates.length}</span>
+                      <button
+                        type="button"
+                        class="popover-close-btn"
+                        aria-label={i18n.t("common.dismiss")}
+                        title={i18n.t("common.dismiss")}
+                        onclick={() => (searchCandidates = [])}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div class="candidate-popover-list la-scroll">
+                      {#each searchCandidates as cand (cand.candidateId)}
+                        <button
+                          type="button"
+                          class="candidate-row"
+                          onclick={() => void bindCandidate(cand)}
+                        >
+                          <span class="lyric-main">
+                            {cand.title} — {cand.artist}
+                            <span class={["tag-pill", { accent: cand.isSynced }]}>
+                              {cand.isSynced ? i18n.t("common.synced") : i18n.t("common.plain")}
+                            </span>
+                          </span>
+                          <span class="lyric-sub">{cand.album ?? cand.sourceProvider}</span>
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
               </div>
             {/if}
 
@@ -1968,8 +2017,13 @@
     padding: 0 0.35rem;
   }
 
-  .search-bar {
+  .search-anchor {
+    position: relative;
     flex-shrink: 0;
+    z-index: 20;
+  }
+
+  .search-bar {
     display: flex;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
@@ -1981,16 +2035,60 @@
     min-width: 0;
   }
 
-  .candidate-drawer {
-    flex-shrink: 0;
-    max-height: 170px;
-    overflow-y: auto;
-    padding: var(--space-2) var(--space-4);
-    border-bottom: 1px dashed var(--border-strong);
+  .candidate-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: var(--space-5);
+    right: var(--space-5);
+    z-index: 30;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    animation: la-popover-in var(--dur-fast) var(--ease-standard);
+  }
+
+  .candidate-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.35rem 0.65rem 0.3rem 0.8rem;
+    border-bottom: 1px solid var(--border-hairline);
     background: var(--surface-subtle);
+  }
+
+  .popover-close-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-pill);
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .popover-close-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  .candidate-popover-list {
+    max-height: min(240px, 46dvh);
+    overflow-y: auto;
+    padding: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .candidate-row {
@@ -2005,11 +2103,31 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    transition: border-color var(--dur-fast) var(--ease-standard);
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
   }
 
   .candidate-row:hover {
     border-color: var(--accent-border);
+    background: var(--surface-subtle);
+  }
+
+  @keyframes la-popover-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .candidate-popover {
+      animation: none;
+    }
   }
 
   .lyric-scroll-wrap {
