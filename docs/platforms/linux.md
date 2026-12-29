@@ -137,6 +137,6 @@ gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
 
 ### 3.4 GitHub Release Automation (`.github/workflows/release.yml`)
 Pushing a `v*` tag (e.g. `v0.1.0-linux.1` for a Linux-only pre-release, or `v0.1.0` for a full desktop release) triggers `.github/workflows/release.yml`:
-1. Verifies that the tag's base semver matches `desktop/package.json`, `desktop/src-tauri/tauri.conf.json`, and `desktop/src-tauri/Cargo.toml`.
+1. Validates strict SemVer 2.0.0 syntax (`https://semver.org/`) and verifies that the exact tag version (without leading `v`, including any pre-release suffix such as `0.1.0-linux.1`) matches `desktop/package.json`, `desktop/src-tauri/tauri.conf.json`, and `desktop/src-tauri/Cargo.toml`.
 2. Builds `.deb`, `.AppImage`, and `lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip` on `ubuntu-24.04` (and Windows NSIS installer on `windows-latest` whenever the tag does not contain `-linux` or `include_windows` is enabled in `workflow_dispatch`).
 3. Generates `SHA256SUMS.txt` and creates a **Draft GitHub Release** (`--draft`, plus `--prerelease` for hyphenated tags) for manual human review before publishing.
