@@ -26,6 +26,21 @@ pub fn available_memory_bytes() -> Option<u64> {
     (avail > 0).then_some(avail)
 }
 
+/// Detects the host OS preferred UI locale tag (e.g. `"zh-Hans-CN"`, `"ja-JP"`, `"en_US.UTF-8"`).
+pub fn detect_system_locale() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::detect_system_locale()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var("LC_ALL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| std::env::var("LANG").ok().filter(|v| !v.trim().is_empty()))
+    }
+}
+
 /// Runtime platform capabilities exposed to the OS-agnostic Svelte 5 frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
