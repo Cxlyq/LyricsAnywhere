@@ -24,17 +24,22 @@ Built for anyone who loves singing along to Japanese songs on Spotify or other p
 | Platform | Status | Notes |
 | :--- | :--- | :--- |
 | **Rust Core (`core/`)** | Released (`core-v0.1.0`) | Shared sync, lyrics waterfall, dual-DB storage, proxy, Vibrato annotator, translator, LLM explainer, UniFFI bindings |
-| **Linux Desktop (`desktop/`)** | **Pre-release (`v0.1.0-linux.1`)** | `.deb` + `.AppImage` + optional standalone GNOME Shell 46–50 Wayland extension |
-| **Windows 11 Desktop (`desktop/`)** | In progress (codebase ready, pending final release verification) | WinRT GSMTC, Credential Manager, click-through overlay, tray & hotkeys |
+| **Windows 11 Desktop (`desktop/`)** | **Release (`v0.2.0`)** | NSIS installer (`*-setup.exe`), WinRT GSMTC 4-tier priority, Credential Manager, click-through overlay, tray & hotkeys, single-instance guard |
+| **Linux Desktop (`desktop/`)** | **Release (`v0.2.0`)** | `.deb` + `.AppImage` + optional standalone GNOME Shell 46–50 Wayland extension |
 | **Android 16+ (`android/`)** | Planned | Kotlin + Jetpack Compose + `lyrics-ffi` (UniFFI) |
 
 ---
 
-## Installation (Linux)
+## Installation
 
 Download the latest artifacts from the [GitHub Releases](https://github.com/Cxlyq/LyricsAnywhere/releases) page:
 
-### 1. Main Application (`.deb` or `.AppImage`)
+### Windows 11 (NSIS Installer)
+
+1. Download **`LyricsAnywhere_*_x64-setup.exe`** and run it (per-user `currentUser` installation with no UAC/Admin prompt required; supports English, Simplified Chinese, and Japanese wizard languages).
+2. Launch **LyricsAnywhere** from the Start Menu or Desktop shortcut. Re-launching while minimized in the System Tray automatically brings the existing window to focus.
+
+### Linux (`.deb` / `.AppImage` & Optional GNOME Extension)
 
 - **Ubuntu / Debian (`.deb`)**:
   ```bash
@@ -45,22 +50,20 @@ Download the latest artifacts from the [GitHub Releases](https://github.com/Cxly
   chmod +x LyricsAnywhere_*_amd64.AppImage
   ./LyricsAnywhere_*_amd64.AppImage
   ```
+- **Optional: GNOME Wayland Always-on-Top Extension (GNOME Shell 46–50)**:
+  Wayland forbids applications from self-elevating above other windows. To keep the main app bundle 100% clean for non-GNOME users (KDE, Hyprland, X11, etc.), the companion GNOME Shell extension is packaged separately (`lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip`):
+  ```bash
+  gnome-extensions install --force lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip
+  gnome-extensions enable lyrics-anywhere-overlay@cxlyq.g.gmail.com
 
-### 2. Optional: GNOME Wayland Always-on-Top Extension (GNOME Shell 46–50)
-Wayland forbids applications from self-elevating above other windows. To keep the main app bundle 100% clean for non-GNOME users (KDE, Hyprland, X11, etc.), the companion GNOME Shell extension is packaged separately (`lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip`):
+  # Optional: toggle "Always on Top" or "Show on All Workspaces"
+  gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
+  ```
 
-```bash
-gnome-extensions install --force lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip
-gnome-extensions enable lyrics-anywhere-overlay@cxlyq.g.gmail.com
-
-# Optional: toggle "Always on Top" or "Show on All Workspaces"
-gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
-```
-
-### 3. First-Run Quick Start
+### First-Run Quick Start
 1. Open **Assets & Storage** and download a Japanese dictionary (**IPADIC** recommended for lightweight RAM usage, or **UniDic** for higher accuracy) to keep the installer small and enable offline Furigana/Romaji.
 2. *(Optional)* Open **Proxy & AI Services** to configure a proxy, add your own LLM API key (click **Test LLM** to verify), and choose a translation provider.
-3. Play a song on Spotify or any MPRIS2-compatible player — lyrics, Furigana, Romaji, and translations appear automatically. Press **`Ctrl+Alt+L`** (or use the system tray) to lock/unlock overlay click-through.
+3. Play a song on Spotify, Apple Music, NetEase Cloud Music, QQ Music, or any GSMTC / MPRIS2-compatible player — lyrics, Furigana, Romaji, and translations appear automatically. Press **`Ctrl+Alt+L`** (or use the system tray) to lock/unlock overlay click-through.
 
 ---
 

@@ -195,7 +195,13 @@ All fallible commands return `Result<T, CoreError>` so frontend error handling s
 
 ### 4.1 WinRT GSMTC Media Listener (`gsmtc.rs`)
 - Uses the official `windows` crate (`Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager`).
-- Subscribes to `CurrentSessionChanged`, and on the active session subscribes to `MediaPropertiesChanged`, `TimelinePropertiesChanged`, and `PlaybackInfoChanged`.
+- Subscribes to `CurrentSessionChanged` and `SessionsChanged`, and on the active session subscribes to `MediaPropertiesChanged`, `TimelinePropertiesChanged`, and `PlaybackInfoChanged`.
+- **4-Tier Multi-Player Priority & Ad Filtering** (matching Linux `mpris.rs`):
+  1. Actively playing dedicated music app (Spotify, Apple Music, NetEase Cloud Music, QQ Music, KuGou, KuWo, YesPlayMusic, YouTube Music Desktop, foobar2000, MusicBee, AIMP, Tidal, Qobuz, Amazon Music, Windows Media Player, VLC, mpv, etc.)
+  2. Actively playing other media app (e.g., Edge, Chrome, Firefox)
+  3. Idle/paused dedicated music app (`Paused` > `Stopped`)
+  4. Other idle sessions
+  - Filters Spotify advertisement entries so they never trigger bogus lyrics lookups.
 - **Mandatory Spotify / GSMTC Dirty-Position Guard**:
   - When a track changes on Windows GSMTC, `MediaPropertiesChanged` frequently arrives milliseconds before `TimelinePropertiesChanged`, temporarily reporting the **new track title paired with the previous track's trailing position** (e.g. `position = 240_000ms` with an unchanged `LastUpdatedTime`).
   - Guard rule: whenever `(title, artist)` changes while `LastUpdatedTime` matches the previous track's timestamp (or `position_ms` is within the last few seconds of the old track while `duration_ms` changed), clamp initial `position_ms` to `0` (with current wall-clock `captured_at_ms`) until the fresh `TimelinePropertiesChanged` event arrives.
@@ -215,8 +221,19 @@ All fallible commands return `Result<T, CoreError>` so frontend error handling s
 
 ### 4.4 Windows Storage Path Mapping (`paths.rs`)
 - `cache_dir`: `%LOCALAPPDATA%\LyricsAnywhere\cache`
-- `data_dir`: `%APPDATA%\LyricsAnywhere\data`
+- `data_dir`: `%APPDATA%\LyricsAnywhere\data` (also hosts optional live-reloading `custom-overlay.css`)
 - `assets_dir`: `%LOCALAPPDATA%\LyricsAnywhere\assets`
+
+### 4.5 System Tray Locale, Single Instance & NSIS Packaging
+- **System Tray Locale**: When `uiLocale` is `"system"`, reads the Windows user display language via zero-`unsafe` WinRT `GlobalizationPreferences::Languages()` so tray menu labels automatically match `zh-CN` / `ja` / `en`.
+- **Single-Instance Guard**: Registered first via `tauri-plugin-single-instance`; re-launching the shortcut while running or minimized in the tray focuses the existing Main window instead of spawning a conflicting duplicate process.
+- **Windows NSIS Installer (`tauri.windows.conf.json`)**:
+  - Per-user `currentUser` install mode (no UAC elevation required), GPL-3.0-only license page, `downloadBootstrapper` WebView2 fallback, and English / Simplified Chinese / Japanese installer wizard languages.
+  - Local build command:
+    ```powershell
+    pnpm --dir desktop tauri build --bundles nsis
+    ```
+  - Output artifact: `desktop/src-tauri/target/release/bundle/nsis/LyricsAnywhere_<version>_x64-setup.exe`.
 
 ---
 
