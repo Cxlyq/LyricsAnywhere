@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LyricsAnywhere
+Comment=Cross-platform floating lyrics overlay and Japanese song learning companion
+Exec=/usr/bin/lyrics-anywhere-desktop
+Icon=lyrics-anywhere-desktop
+Terminal=false
+NoDisplay=true
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=lyrics-anywhere-desktop

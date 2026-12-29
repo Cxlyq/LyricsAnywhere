@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false
+      },
+      "deb": {
+        "section": "sound",
+        "priority": "optional",
+        "desktopTemplate": "packaging/linux/lyrics-anywhere.desktop.hbs",
+        "recommends": [
+          "libayatana-appindicator3-1",
+          "xdg-desktop-portal"
+        ],
+        "files": {
+          "/usr/share/applications/org.lyricsanywhere.desktop.desktop": "packaging/linux/org.lyricsanywhere.desktop.desktop"
+        }
+      }
+    }
+  }
+}

@@ -91,9 +91,39 @@ mod tests {
                 let h = handler.clone();
                 let c = hits_clone.clone();
                 tokio::spawn(async move {
-                    let mut buf = vec![0u8; 16 * 1024];
-                    let n = socket.read(&mut buf).await.unwrap_or(0);
-                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let mut raw = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    let mut expected_total: Option<usize> = None;
+                    loop {
+                        let n = socket.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&tmp[..n]);
+                        if expected_total.is_none() {
+                            if let Some(hdr_end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let hdr_str = String::from_utf8_lossy(&raw[..hdr_end]);
+                                let content_len = hdr_str
+                                    .lines()
+                                    .find_map(|line| {
+                                        let (k, v) = line.split_once(':')?;
+                                        if k.trim().eq_ignore_ascii_case("content-length") {
+                                            v.trim().parse::<usize>().ok()
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                    .unwrap_or(0);
+                                expected_total = Some(hdr_end + 4 + content_len);
+                            }
+                        }
+                        if let Some(total) = expected_total {
+                            if raw.len() >= total {
+                                break;
+                            }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&raw).to_string();
                     let path = req
                         .lines()
                         .next()
@@ -180,10 +210,11 @@ mod tests {
             })
             .to_string();
 
-            serde_json::json!({
-                "choices": [{ "message": { "content": inner } }]
+            let chunk = serde_json::json!({
+                "choices": [{ "delta": { "content": inner }, "finish_reason": "stop" }]
             })
-            .to_string()
+            .to_string();
+            format!("data: {chunk}\n\ndata: [DONE]\n\n")
         })
         .await;
 
@@ -312,7 +343,11 @@ mod tests {
                 }]
             })
             .to_string();
-            serde_json::json!({ "choices": [{ "message": { "content": inner } }] }).to_string()
+            let chunk = serde_json::json!({
+                "choices": [{ "delta": { "content": inner }, "finish_reason": "stop" }]
+            })
+            .to_string();
+            format!("data: {chunk}\n\ndata: [DONE]\n\n")
         })
         .await;
 
@@ -363,5 +398,145 @@ mod tests {
             .expect("standalone ateji refinement");
         assert_eq!(overrides.len(), 1);
         assert_eq!(overrides[0].line_index, 0);
+    }
+
+    #[tokio::test]
+    async fn llm_batch_translator_chunks_long_songs_accepts_aliases_and_falls_back_on_max_tokens() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(make_paths(dir.path())).expect("storage"));
+
+        let call_count = Arc::new(AtomicUsize::new(0));
+        let call_count_srv = call_count.clone();
+        let (base_url, _hits) = spawn_mock_server(move |_path, req| {
+            let n = call_count_srv.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                // First chunk hits MAX_TOKENS when ruby refinement is requested; should auto-retry cleanly.
+                let chunk = serde_json::json!({
+                    "choices": [{ "delta": { "content": "{\"lines\": [" }, "finish_reason": "length" }]
+                })
+                .to_string();
+                return format!("data: {chunk}\n\ndata: [DONE]\n\n");
+            }
+
+            // Parse requested lineIndex values from the body and respond using alias keys ("index"/"translation").
+            let body_start = req.find("\r\n\r\n").map(|i| i + 4).unwrap_or(0);
+            let outer: serde_json::Value =
+                serde_json::from_str(&req[body_start..]).expect("outer request json");
+            let user_str = outer["messages"][1]["content"].as_str().unwrap_or("{}");
+            let user_json: serde_json::Value =
+                serde_json::from_str(user_str).expect("user prompt json");
+            let out_lines: Vec<serde_json::Value> = user_json["lines"]
+                .as_array()
+                .expect("lines array")
+                .iter()
+                .map(|item| {
+                    let idx = item["lineIndex"].as_u64().expect("lineIndex");
+                    serde_json::json!({
+                        "index": idx,
+                        "translation": format!("译文-{idx}")
+                    })
+                })
+                .collect();
+
+            let inner = serde_json::json!({ "lines": out_lines }).to_string();
+            let chunk = serde_json::json!({
+                "choices": [{ "delta": { "content": inner }, "finish_reason": "stop" }]
+            })
+            .to_string();
+            format!("data: {chunk}\n\ndata: [DONE]\n\n")
+        })
+        .await;
+
+        let profile = LlmProfile {
+            id: "chunk-llm".to_string(),
+            display_name: "ChunkLLM".to_string(),
+            kind: LlmKind::OpenAiCompatible,
+            base_url: format!("{base_url}/v1"),
+            api_key: "sk-test".to_string(),
+            model: "test-model".to_string(),
+            temperature: 0.2,
+            max_tokens: None,
+        };
+
+        let translator = build_translator(
+            &TranslatorConfig::LlmBatch {
+                llm_profile_id: "chunk-llm".to_string(),
+                include_ruby_refinement: true,
+            },
+            &[profile],
+            direct_net(),
+        )
+        .expect("build translator");
+
+        // 60 lines triggers 2 chunks (45 + 15); first chunk retries once after finish_reason=length -> 3 calls total.
+        let mut long_req = sample_req();
+        long_req.lyric_doc_id = "doc-long-60".to_string();
+        long_req.lines = (0..60)
+            .map(|i| IndexedText {
+                index: i,
+                text: format!("日本語の歌詞行 {i}"),
+            })
+            .collect();
+
+        let service = TranslationService::new(storage);
+        let cancel = CancellationToken::new();
+        let res = service
+            .translate(&long_req, translator.as_ref(), true, &cancel)
+            .await
+            .expect("chunked translation with MAX_TOKENS fallback should succeed");
+
+        assert_eq!(res.lines.len(), 60);
+        assert_eq!(res.lines[0].text, "译文-0");
+        assert_eq!(res.lines[59].text, "译文-59");
+        assert_eq!(call_count.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn llm_batch_translator_rejects_all_empty_payload_without_caching() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(make_paths(dir.path())).expect("storage"));
+
+        let (base_url, _) = spawn_mock_server(|_path, _req| {
+            let chunk = serde_json::json!({
+                "choices": [{ "delta": { "content": "{\"lines\": []}" }, "finish_reason": "stop" }]
+            })
+            .to_string();
+            format!("data: {chunk}\n\ndata: [DONE]\n\n")
+        })
+        .await;
+
+        let profile = LlmProfile {
+            id: "empty-llm".to_string(),
+            display_name: "EmptyLLM".to_string(),
+            kind: LlmKind::OpenAiCompatible,
+            base_url: format!("{base_url}/v1"),
+            api_key: "sk-test".to_string(),
+            model: "test-model".to_string(),
+            temperature: 0.2,
+            max_tokens: None,
+        };
+
+        let translator = build_translator(
+            &TranslatorConfig::LlmBatch {
+                llm_profile_id: "empty-llm".to_string(),
+                include_ruby_refinement: false,
+            },
+            &[profile],
+            direct_net(),
+        )
+        .expect("build translator");
+
+        let service = TranslationService::new(storage.clone());
+        let cancel = CancellationToken::new();
+        let err = service
+            .translate(&sample_req(), translator.as_ref(), false, &cancel)
+            .await
+            .expect_err("empty translation must fail");
+        assert_eq!(err.code, lyrics_types::ErrorCode::ProviderError);
+        assert!(storage
+            .cache()
+            .get_translation("doc-unmei", "zh-CN", translator.id())
+            .expect("cache query")
+            .is_none());
     }
 }

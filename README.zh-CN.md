@@ -2,9 +2,65 @@
 
 > 语言：[English](README.md) | **简体中文**
 
-跨平台桌面/悬浮歌词与日语歌词学习伴侣（支持 **Windows 11**、**Linux 主流发行版**、**Android 16+**）。
+一款面向 **Linux**、**Windows 11** 与 **Android 16+**（规划中）的**跨平台桌面悬浮歌词与日语歌曲学习伴侣**。
 
-解决在 Spotify 等无桌面歌词/无日文注音/译文不全平台上听日文歌的痛点：监听系统媒体播放状态、多级联网搜词与同步、日语汉字振假名（Furigana）与罗马音标注、第三方翻译与大模型（Gemini / ChatGPT / DeepSeek 等）单句语法词汇精讲。
+专为在 Spotify 等缺少桌面悬浮歌词、缺少日文振假名/罗马音、译文不全或冷门曲目无词的平台上听日文歌而打造——LyricsAnywhere 会自动跟随系统正在播放的音乐，在桌面上优雅浮现可穿透的同步歌词，并把每一句歌词变成随点随学的日语词汇与语法课堂。
+
+---
+
+## 核心特性
+
+- **无感系统媒体同步**：原生监听操作系统媒体会话——Linux **D-Bus MPRIS2**（支持 Spotify Snap/Flatpak/原生版、Chrome/Firefox、VLC 等）与 Windows 11 **WinRT GSMTC**；核心采用单调时钟插值（同步精度 `< 20 ms`）、切歌防抖与单曲持久化时间轴微调（`-0.2s` / `+0.2s`）。
+- **纯本地离线日语振假名与罗马音**：基于纯 Rust 形态素分词引擎 **Vibrato** 与按需下载的 **IPADIC / UniDic** 词典，精准切分汉字与送假名（`<ruby>`/`<rt>` 严格对齐），支持平文式（Hepburn）与训令式罗马音；内置空闲自动卸载机制，兼顾响应速度与低内存占用。
+- **整曲语境翻译 + 可选 LLM 当て字精校**：支持自带密钥（BYOK）接入主流大模型（**Gemini / ChatGPT / DeepSeek / Anthropic / Ollama / OpenRouter** 等）进行整曲连贯翻译（自动分批防超限），也兼容 **Azure / Google / DeepL / 自定义 HTTP** 机翻；开启「LLM 当て字精校」后，还可在离线词典基线上自动修正歌词里的特殊艺术读音（当て字），且严格守恒不篡改原词。
+- **单句歌词 AI 语法与词汇精讲**：点击任意一句歌词，结合前后句语境实时输出直译/意译、重点词汇（原型、读音、词性、释义）、语法点（含 JLPT 分级）与文化背景解读，内置**一键测试模型连通性（Test LLM）**与思考动效。
+- **真·鼠标穿透悬浮窗 + 外部自定义 CSS**：无边框半透明悬浮歌词窗支持锁定后鼠标点击穿透、全局快捷键一键解锁（Wayland 接入 XDG Desktop Portal `GlobalShortcuts`，X11/Windows 原生全局热键，默认 `Ctrl+Alt+L`）、浅色/深色/跟随系统主题与简中/日/英三语切换；支持编写外部 **`custom-overlay.css`**（2 秒热重载，可自由实现双行交错或日语竖排纵书 `writing-mode: vertical-rl` 等任意风格）。
+- **全链路代理 + 隐私洁癖存储架构**：全网络模块统一支持直连 / 系统代理 / HTTP / HTTPS / SOCKS5 代理热切换；API Key 全部存入操作系统安全钥匙串（Linux **GNOME Keyring / KWallet**，Windows **凭据管理器**，绝不明文落盘）；双 SQLite 分离设计让临时缓存（`cache.db`）可一键清理而不伤及个人偏置与自定义歌词（`userdata.db`）。
+
+---
+
+## 各平台进度
+
+| 平台模块 | 当前状态 | 说明 |
+| :--- | :--- | :--- |
+| **Rust 共享核心 (`core/`)** | 已发布（`core-v0.1.0`） | 时间轴同步、多级歌词瀑布流、双库存储、代理层、Vibrato 注音、翻译器、LLM 精讲、UniFFI 导出 |
+| **Linux 桌面端 (`desktop/`)** | **首个预览版（`v0.1.0-linux.1`）** | `.deb` + `.AppImage` + 可选独立 GNOME Shell 46–50 Wayland 置顶扩展 |
+| **Windows 11 桌面端 (`desktop/`)** | 开发中（代码底座已就绪，待回归验证后发布） | WinRT GSMTC、凭据管理器、透明穿透悬浮窗、系统托盘与热键 |
+| **Android 16+ 客户端 (`android/`)** | 规划中 | Kotlin + Jetpack Compose + `lyrics-ffi`（UniFFI） |
+
+---
+
+## 安装指南（Linux）
+
+前往 [GitHub Releases](https://github.com/Cxlyq/LyricsAnywhere/releases) 页面下载最新构建产物：
+
+### 1. 应用本体（`.deb` 或 `.AppImage`）
+
+- **Ubuntu / Debian 系（`.deb`）**：
+  ```bash
+  sudo apt install ./LyricsAnywhere_*_amd64.deb
+  ```
+- **通用 Linux 发行版（`.AppImage`）**：
+  ```bash
+  chmod +x LyricsAnywhere_*_amd64.AppImage
+  ./LyricsAnywhere_*_amd64.AppImage
+  ```
+
+### 2. 可选：GNOME Wayland 始终置顶扩展（GNOME Shell 46–50）
+Wayland 协议禁止普通窗口自行置顶于其他应用之上。为保证 KDE、Hyprland、X11 等非 GNOME 用户零冗余，GNOME 配套扩展与本体**完全独立打包**（`lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip`）：
+
+```bash
+gnome-extensions install --force lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip
+gnome-extensions enable lyrics-anywhere-overlay@cxlyq.g.gmail.com
+
+# 可选：打开扩展设置，随时切换「始终置顶」或「跨所有工作区显示」
+gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
+```
+
+### 3. 首次使用三步上手
+1. 打开 **资源与存储（Assets & Storage）** 按需下载日语词典（轻量省内存推荐 **IPADIC**，高精注音可选 **UniDic**），安装包本体保持精简的同时即可离线显示振假名与罗马音。
+2. *（可选）* 打开 **代理与 AI 服务（Proxy & AI Services）** 配置代理、填入你的大模型 API Key（可点击**测试连通性**一键验证）并启用翻译服务。
+3. 打开 Spotify 或任意支持 MPRIS2 的播放器放一首歌——歌词、振假名、罗马音与译文会自动浮现；按 **`Ctrl+Alt+L`**（或右键托盘菜单）即可随时切换悬浮窗鼠标穿透锁。
 
 ---
 
@@ -12,40 +68,57 @@
 
 采用 **前后端分离 + Rust 共享核心** 的 Monorepo 架构：
 
-- **`core/`**（当前专注）：平台无关的 Rust 核心引擎（媒体时间轴同步、多级歌词检索、双库 SQLite 存储、统一代理网络、大型资源包管理、日语分词注音、第三方翻译与 LLM 精讲）
-  - `core/lyrics-types`：公共跨端 DTO、错误码、事件定义（Tauri IPC & Android UniFFI 兼容）
-  - `core/lyrics-core`：核心业务模块与 `LyricsEngine` 门面
+- **`core/`**（已完成，标签 `core-v0.1.0`）：平台无关的 Rust 核心引擎
+  - `core/lyrics-types`：公共跨端 DTO、配置、错误码与事件定义（兼容 Tauri IPC 与 Android UniFFI）
+  - `core/lyrics-core`：完全解耦的业务子模块（`net` / `storage` / `lyrics` / `media_sync` / `assets` / `ja_annotator` / `translator` / `llm`）及 `LyricsEngine` 门面
   - `core/lyrics-ffi`：UniFFI 绑定层（供 Android Kotlin 调用）
-  - `core/lyrics-cli`：无界面联调与验收 CLI 工具
-- **`desktop/`**（当前推进，Windows 11 优先）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（Windows 11 + 后续 Linux）
+  - `core/lyrics-cli`：无界面全链路联调与验收 CLI 工具
+- **`desktop/`**（当前推进，Linux 与 Windows 11）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（`desktop/linux-gnome-extension/` 存放独立 GNOME Shell 扩展）
 - **`android/`**（规划中）：Kotlin + Jetpack Compose 安卓端（Android 16+）
 
 ---
 
-## 协作与多 Agent 快速上手必读
+## 协作文档与多 Agent 快速上手必读
 
 任何新成员或新会话 Agent 在修改代码前，**必须依次阅读以下核心文档**：
 
 1. **[docs/PRD-and-standards.zh-CN.md](docs/PRD-and-standards.zh-CN.md)** ([English](docs/PRD-and-standards.md))：完整软件需求、系统架构、跨平台策略、编码规范、双语文档规则与 Git 分支管理规则
 2. **[docs/core-contract.zh-CN.md](docs/core-contract.zh-CN.md)** ([English](docs/core-contract.md))：Core 各解耦模块职责、FFI 兼容性铁律与 v1 输入输出契约
-3. **[docs/client-bridge-contract.zh-CN.md](docs/client-bridge-contract.zh-CN.md)** ([English](docs/client-bridge-contract.md))：全端通用前后端桥接契约与播放/暂停/切歌时序规范（各平台专属细节见 `docs/platforms/`，如 [Windows 11](docs/platforms/windows.zh-CN.md)）
-4. **[docs/desktop-ui-guidelines.zh-CN.md](docs/desktop-ui-guidelines.zh-CN.md)** ([English](docs/desktop-ui-guidelines.md))：桌面端 UI 设计准则、明暗双色语义 Token、固定视口 App Shell 布局与响应式规范
+3. **[docs/client-bridge-contract.zh-CN.md](docs/client-bridge-contract.zh-CN.md)** ([English](docs/client-bridge-contract.md))：全端通用前后端桥接契约与播放/暂停/切歌时序规范（平台专属规范：[Linux](docs/platforms/linux.zh-CN.md) · [Windows 11](docs/platforms/windows.zh-CN.md)）
+4. **[docs/desktop-ui-guidelines.zh-CN.md](docs/desktop-ui-guidelines.zh-CN.md)** ([English](docs/desktop-ui-guidelines.md)) 与 **[docs/overlay-css-customization.zh-CN.md](docs/overlay-css-customization.zh-CN.md)** ([English](docs/overlay-css-customization.md))：桌面端 UI 设计准则、语义 Token 与悬浮窗外部 `custom-overlay.css` 定制参考
 5. **[docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)** ([English](docs/TODO.md))：实时更新的里程碑进度、待办任务清单与交接记录
 
 ---
 
-## 本地开发环境（Rust via Conda）
+## 从源码构建
 
 ```bash
+# 1. 激活 Rust 工具链（如 rustup 或本机 Conda `lyrics-anywhere` 环境）
 conda activate lyrics-anywhere
-rustc --version
-cargo --version
 
-# 格式化检查、静态检查与全量测试
+# 2. 验证 Rust Core 格式化、静态检查与全量测试
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+
+# 3. 检查并启动桌面端（系统库依赖详见 docs/platforms/linux.zh-CN.md 或 windows.zh-CN.md）
+cd desktop
+pnpm install
+pnpm check
+pnpm tauri dev
 ```
+
+---
+
+## 第三方库与致谢
+
+LyricsAnywhere 的诞生离不开以下优秀的开源项目与社区公益服务，在此致以诚挚感谢：
+
+- **[Vibrato](https://github.com/daac-tools/vibrato)**（DAAC Tools）与 **[ruzstd](https://github.com/KillingSpark/zstd-rs)**：高速纯 Rust 实现的 MeCab 兼容日语形态素分析引擎，搭配开源的 **IPADIC** 与 **UniDic** 词典，让本项目无需任何 C++ 编译链即可离线完成精准日语注音与罗马音转换。
+- **[LRCLIB](https://lrclib.net/)**：开放、无门槛的社区同步歌词库，为本项目提供开箱即用的默认同步歌词源。
+- **[Tauri v2](https://v2.tauri.app/)** 与 **[Svelte 5](https://svelte.dev/)**：轻量级跨平台桌面外壳与极致简洁的细粒度响应式前端框架。
+- **[zbus](https://github.com/dbus2/zbus)** 与 **[keyring-rs](https://github.com/hwchen/keyring-rs)**：纯 Rust D-Bus 通信（驱动 Linux MPRIS2 媒体监听与 XDG Desktop Portal 全局快捷键）以及跨平台系统安全凭据库集成。
+- **[Tokio](https://tokio.rs/)**、**[reqwest](https://github.com/seanmonstar/reqwest)**、**[rusqlite](https://github.com/rusqlite/rusqlite)**、**[serde](https://serde.rs/)**、**[sysinfo](https://github.com/GuillaumeGomez/sysinfo)** 与 **[UniFFI](https://mozilla.github.io/uniffi-rs/)**：坚实可靠的异步运行时、TLS/代理网络栈、嵌入式 SQLite 双库存储、内存预算探测与面向 Android 的 FFI 桥接基础设施。
 
 ---
 
