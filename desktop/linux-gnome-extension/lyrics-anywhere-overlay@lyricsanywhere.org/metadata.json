@@ -1,0 +1,15 @@
+{
+  "uuid": "lyrics-anywhere-overlay@lyricsanywhere.org",
+  "name": "LyricsAnywhere Overlay Helper",
+  "description": "Automatically keeps the LyricsAnywhere floating lyrics overlay always-on-top under GNOME Wayland, with an optional toggle to pin it across all workspaces.",
+  "shell-version": [
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.lyrics-anywhere-overlay",
+  "url": "https://github.com/Cxlyq/LyricsAnywhere",
+  "version": 1
+}

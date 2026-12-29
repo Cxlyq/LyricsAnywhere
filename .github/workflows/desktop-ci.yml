@@ -88,12 +88,29 @@ jobs:
             pkg-config \
             libssl-dev \
             libgtk-3-dev \
+            libglib2.0-bin \
             libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libxdo-dev \
             libdbus-1-dev \
             libsecret-1-dev
+
+      - name: Validate Linux GNOME Shell companion extension
+        if: runner.os == 'Linux'
+        run: |
+          EXT_DIR="desktop/linux-gnome-extension/lyrics-anywhere-overlay@lyricsanywhere.org"
+          bash -n desktop/linux-gnome-extension/install.sh
+          node --input-type=module --check < "${EXT_DIR}/extension.js"
+          node --input-type=module --check < "${EXT_DIR}/prefs.js"
+          glib-compile-schemas --strict --dry-run "${EXT_DIR}/schemas"
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (m.uuid !== "lyrics-anywhere-overlay@lyricsanywhere.org") throw new Error("Unexpected UUID");
+            if (!Array.isArray(m["shell-version"]) || !m["shell-version"].includes("50")) throw new Error("Missing GNOME 50 support");
+            if (!m["settings-schema"]) throw new Error("Missing settings-schema");
+          ' "${EXT_DIR}/metadata.json"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
