@@ -12,12 +12,12 @@
 
 采用 **前后端分离 + Rust 共享核心** 的 Monorepo 架构：
 
-- **`core/`**（当前专注）：平台无关的 Rust 核心引擎（媒体时间轴同步、多级歌词检索、双库 SQLite 存储、统一代理网络、大型资源包管理、日语分词注音、第三方翻译与 LLM 精讲）
+- **`core/`**（已完成，标签 `core-v0.1.0`）：平台无关的 Rust 核心引擎（媒体时间轴同步、多级歌词检索、双库 SQLite 存储、统一代理网络、大型资源包管理、日语分词注音、第三方翻译与 LLM 精讲）
   - `core/lyrics-types`：公共跨端 DTO、错误码、事件定义（Tauri IPC & Android UniFFI 兼容）
   - `core/lyrics-core`：核心业务模块与 `LyricsEngine` 门面
   - `core/lyrics-ffi`：UniFFI 绑定层（供 Android Kotlin 调用）
   - `core/lyrics-cli`：无界面联调与验收 CLI 工具
-- **`desktop/`**（当前推进，Windows 11 优先）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（Windows 11 + 后续 Linux）
+- **`desktop/`**（当前推进，Windows 11 与 Linux 已就绪）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（Windows 11 + Linux `.deb`/`.AppImage` + 可选独立 GNOME Shell 46–50 扩展）
 - **`android/`**（规划中）：Kotlin + Jetpack Compose 安卓端（Android 16+）
 
 ---
@@ -28,8 +28,8 @@
 
 1. **[docs/PRD-and-standards.zh-CN.md](docs/PRD-and-standards.zh-CN.md)** ([English](docs/PRD-and-standards.md))：完整软件需求、系统架构、跨平台策略、编码规范、双语文档规则与 Git 分支管理规则
 2. **[docs/core-contract.zh-CN.md](docs/core-contract.zh-CN.md)** ([English](docs/core-contract.md))：Core 各解耦模块职责、FFI 兼容性铁律与 v1 输入输出契约
-3. **[docs/client-bridge-contract.zh-CN.md](docs/client-bridge-contract.zh-CN.md)** ([English](docs/client-bridge-contract.md))：全端通用前后端桥接契约与播放/暂停/切歌时序规范（各平台专属细节见 `docs/platforms/`，如 [Windows 11](docs/platforms/windows.zh-CN.md)）
-4. **[docs/desktop-ui-guidelines.zh-CN.md](docs/desktop-ui-guidelines.zh-CN.md)** ([English](docs/desktop-ui-guidelines.md))：桌面端 UI 设计准则、明暗双色语义 Token、固定视口 App Shell 布局与响应式规范
+3. **[docs/client-bridge-contract.zh-CN.md](docs/client-bridge-contract.zh-CN.md)** ([English](docs/client-bridge-contract.md))：全端通用前后端桥接契约与播放/暂停/切歌时序规范（平台专属规范：[Windows 11](docs/platforms/windows.zh-CN.md) · [Linux](docs/platforms/linux.zh-CN.md)）
+4. **[docs/desktop-ui-guidelines.zh-CN.md](docs/desktop-ui-guidelines.zh-CN.md)** ([English](docs/desktop-ui-guidelines.md)) 与 **[docs/overlay-css-customization.zh-CN.md](docs/overlay-css-customization.zh-CN.md)** ([English](docs/overlay-css-customization.md))：桌面端 UI 设计准则、语义 Token 与悬浮窗外部 `custom-overlay.css` 定制参考
 5. **[docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)** ([English](docs/TODO.md))：实时更新的里程碑进度、待办任务清单与交接记录
 
 ---

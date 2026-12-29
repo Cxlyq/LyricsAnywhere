@@ -41,6 +41,19 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "copyright": "Copyright (c) 2026 LyricsAnywhere Contributors",
+    "license": "GPL-3.0-only",
+    "shortDescription": "Cross-platform floating lyrics overlay and Japanese song learning companion",
+    "longDescription": "LyricsAnywhere listens to system media playback, fetches synchronized lyrics, annotates Japanese Kanji with offline Furigana and Romaji, translates songs via third-party APIs or LLMs, and offers on-demand AI grammar and vocabulary explanations.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }
