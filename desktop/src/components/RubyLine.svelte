@@ -28,46 +28,53 @@
 </script>
 
 <div
-  class={["ruby-line-wrap", { "is-active": isActive, "is-clickable": Boolean(onSelect) }]}
-  style:font-family={uiSettings.fontFamily}
+  class={[
+    "ruby-line-wrap",
+    "la-ruby-line",
+    { "is-active": isActive, "is-inactive": !isActive, "is-clickable": Boolean(onSelect) },
+  ]}
+  style:--la-font-family={uiSettings.fontFamily}
+  style:--la-font-size="{fontSize}px"
+  style:--la-rt-size="{rtSize}px"
+  style:--la-text-color={isActive ? uiSettings.activeTextColor : uiSettings.inactiveTextColor}
+  style:--la-stroke-width="{uiSettings.strokeWidthPx}px"
+  style:--la-stroke-color={uiSettings.strokeColor}
 >
   <button
     type="button"
-    class="lyric-button"
+    class="lyric-button la-lyric-text"
     disabled={!onSelect}
     onclick={() => onSelect?.(line)}
-    style:font-size="{fontSize}px"
-    style:color={isActive ? uiSettings.activeTextColor : uiSettings.inactiveTextColor}
-    style:-webkit-text-stroke="{uiSettings.strokeWidthPx}px {uiSettings.strokeColor}"
-    style:paint-order="stroke fill"
   >
     {#if uiSettings.showFurigana && annotated && annotated.segments.length > 0}
       {#each annotated.segments as seg, i (`${line.index}-${i}`)}
         {#if seg.isKanji && seg.furigana}
-          <ruby>
-            {seg.surface}<rt style:font-size="{rtSize}px">{seg.furigana}</rt>
+          <ruby class="la-ruby">
+            {seg.surface}<rt class="la-furigana">{seg.furigana}</rt>
           </ruby>
         {:else}
-          <span>{seg.surface}</span>
+          <span class="la-segment">{seg.surface}</span>
         {/if}
       {/each}
     {:else}
-      <span>{line.text}</span>
+      <span class="la-segment">{line.text}</span>
     {/if}
   </button>
 
   {#if uiSettings.showRomaji && annotated?.fullRomaji}
-    <p class="romaji-line">{annotated.fullRomaji}</p>
+    <p class="romaji-line la-romaji">{annotated.fullRomaji}</p>
   {/if}
 
   {#if uiSettings.showTranslation && displayTranslation}
-    <p class="translation-line">{displayTranslation}</p>
+    <p class="translation-line la-translation">{displayTranslation}</p>
   {/if}
 </div>
 
 <style>
-  .ruby-line-wrap {
+  @layer la-overlay-defaults {
+    .ruby-line-wrap {
     max-width: 100%;
+    font-family: var(--la-font-family);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -92,6 +99,11 @@
     all: unset;
     max-width: 100%;
     cursor: pointer;
+    font-family: inherit;
+    font-size: var(--la-font-size, 28px);
+    color: var(--la-text-color, #ffffff);
+    -webkit-text-stroke: var(--la-stroke-width, 2px) var(--la-stroke-color, rgba(10, 14, 24, 0.92));
+    paint-order: stroke fill;
     font-weight: 700;
     line-height: 1.52;
     letter-spacing: 0.01em;
@@ -103,6 +115,10 @@
     justify-content: center;
     align-items: flex-end;
     transition: filter 140ms ease;
+  }
+
+  .lyric-button rt {
+    font-size: var(--la-rt-size, 13px);
   }
 
   .lyric-button:disabled {
@@ -130,5 +146,6 @@
     text-shadow:
       0 1px 8px rgba(0, 0, 0, 0.9),
       0 1px 2px rgba(0, 0, 0, 0.95);
+  }
   }
 </style>

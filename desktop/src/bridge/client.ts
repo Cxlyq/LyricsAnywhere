@@ -45,6 +45,7 @@ export interface DesktopBridge {
   onDesktopEvent(handler: (event: DesktopEvent) => void): Promise<UnsubscribeFn>;
 
   getBootstrapState(): Promise<DesktopBootstrapState>;
+  getCustomOverlayCss(): Promise<string | null>;
   adjustOffset(deltaMs: number): Promise<number>;
   setOffset(offsetMs: number): Promise<number>;
 

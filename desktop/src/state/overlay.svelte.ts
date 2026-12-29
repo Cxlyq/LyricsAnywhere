@@ -58,11 +58,13 @@ class OverlayStore {
   });
 
   uiSettings = $state<DesktopUiSettings>({ ...DEFAULT_UI_SETTINGS });
+  customOverlayCss = $state<string | null>(null);
 
   hydrate(state: DesktopBootstrapState): void {
     this.capabilities = { ...state.capabilities };
     this.windowState = { ...state.overlay };
     this.uiSettings = { ...state.uiSettings };
+    this.customOverlayCss = state.customOverlayCss ?? null;
     i18n.setPreference(this.uiSettings.uiLocale);
     applyThemeMode(this.uiSettings.themeMode);
   }
@@ -74,6 +76,8 @@ class OverlayStore {
       this.uiSettings = { ...evt.payload };
       i18n.setPreference(this.uiSettings.uiLocale);
       applyThemeMode(this.uiSettings.themeMode);
+    } else if (evt.event === "customOverlayCssChanged") {
+      this.customOverlayCss = evt.payload ?? null;
     }
   }
 }

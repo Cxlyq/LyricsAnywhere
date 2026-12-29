@@ -106,6 +106,7 @@ export interface DesktopBootstrapState {
   capabilities: DesktopCapabilities;
   overlay: OverlayWindowState;
   uiSettings: DesktopUiSettings;
+  customOverlayCss?: string;
   activeTrackFingerprint?: string;
   activeTrack?: TrackIdentity;
   lyrics?: LyricDocument;
@@ -116,7 +117,8 @@ export interface DesktopBootstrapState {
 
 export type DesktopEvent =
   | { event: "overlayStateChanged"; payload: OverlayWindowState }
-  | { event: "uiSettingsChanged"; payload: DesktopUiSettings };
+  | { event: "uiSettingsChanged"; payload: DesktopUiSettings }
+  | { event: "customOverlayCssChanged"; payload: string | null };
 
 export const DEFAULT_UI_SETTINGS: DesktopUiSettings = {
   showFurigana: true,

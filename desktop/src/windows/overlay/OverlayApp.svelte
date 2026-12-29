@@ -51,6 +51,28 @@
     hovered && !locked ? Math.max(ui.backgroundOpacity, 0.56) : ui.backgroundOpacity,
   );
 
+  const USER_CUSTOM_STYLE_ID = "la-user-custom-css";
+
+  $effect(() => {
+    const css = overlayStore.customOverlayCss;
+    let styleEl = document.getElementById(USER_CUSTOM_STYLE_ID) as HTMLStyleElement | null;
+
+    if (css && css.trim().length > 0) {
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = USER_CUSTOM_STYLE_ID;
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = css;
+    } else if (styleEl) {
+      styleEl.remove();
+    }
+
+    return () => {
+      // Remove only when the component unmounts cleanly; live updates reuse the element.
+    };
+  });
+
   function handleLineClick(_line: LyricLine): void {
     if (locked) return;
     void bridge.openMainWindow("lyrics");
@@ -59,31 +81,35 @@
 
 {#if ready && !shouldHide}
   <main
-    class={["overlay-shell", { "is-locked": locked, "is-hovered": hovered && !locked }]}
-    style:background-color="rgba(11, 14, 20, {effectiveBgOpacity})"
+    class={["overlay-shell", "la-overlay", { "is-locked": locked, "is-hovered": hovered && !locked }]}
+    data-la-layout={ui.layoutMode}
+    data-la-status={status}
+    data-la-locked={locked ? "true" : "false"}
+    data-la-hovered={hovered && !locked ? "true" : "false"}
+    style:--la-bg-opacity={effectiveBgOpacity}
     onmouseenter={() => (hovered = true)}
     onmouseleave={() => (hovered = false)}
   >
     {#if !locked}
       <header
-        class={["floating-capsule", { visible: hovered || !playbackStore.activeLine }]}
+        class={["floating-capsule", "la-capsule", { visible: hovered || !playbackStore.activeLine }]}
         data-tauri-drag-region
       >
-        <div class="track-pill" data-tauri-drag-region>
-          <span class={["status-dot", { playing: status === "playing" }]}></span>
+        <div class="track-pill la-track-pill" data-tauri-drag-region>
+          <span class={["status-dot", "la-status-dot", { playing: status === "playing" }]}></span>
           {#if playbackStore.activeTrack}
-            <span class="track-label" data-tauri-drag-region>
+            <span class="track-label la-track-label" data-tauri-drag-region>
               {playbackStore.activeTrack.title} — {playbackStore.activeTrack.artist}
             </span>
           {:else}
-            <span class="track-label" data-tauri-drag-region>
+            <span class="track-label la-track-label" data-tauri-drag-region>
               {i18n.t("overlay.waitingMedia")}
             </span>
           {/if}
         </div>
 
-        <div class="capsule-actions">
-          <div class="offset-segment">
+        <div class="capsule-actions la-capsule-actions">
+          <div class="offset-segment la-offset-controls">
             <button
               type="button"
               class="seg-btn"
@@ -153,26 +179,28 @@
       </header>
     {/if}
 
-    <section class="lyrics-stage" aria-live="polite" data-tauri-drag-region>
+    <section class="lyrics-stage la-stage" aria-live="polite" data-tauri-drag-region>
       {#if playbackStore.isLoadingLyrics}
-        <p class="placeholder-text">{i18n.t("overlay.searchingLyrics")}</p>
+        <p class="placeholder-text la-placeholder">{i18n.t("overlay.searchingLyrics")}</p>
       {:else if playbackStore.activeLine}
-        <RubyLine
-          line={playbackStore.activeLine}
-          annotated={playbackStore.annotationByLine.get(playbackStore.activeLine.index)}
-          translation={playbackStore.translationByLine.get(playbackStore.activeLine.index)}
-          uiSettings={ui}
-          isActive={true}
-          onSelect={locked ? undefined : handleLineClick}
-        />
+        <div class="active-line-slot la-line-active">
+          <RubyLine
+            line={playbackStore.activeLine}
+            annotated={playbackStore.annotationByLine.get(playbackStore.activeLine.index)}
+            translation={playbackStore.translationByLine.get(playbackStore.activeLine.index)}
+            uiSettings={ui}
+            isActive={true}
+            onSelect={locked ? undefined : handleLineClick}
+          />
+        </div>
 
         <!-- Fine-grained 20 Hz progress bar isolated from RubyLine re-renders -->
-        <div class="progress-track" aria-hidden="true">
-          <div class="progress-fill" style:--line-progress="{lineProgressPct}%"></div>
+        <div class="progress-track la-progress-track" aria-hidden="true">
+          <div class="progress-fill la-progress-fill" style:--line-progress="{lineProgressPct}%"></div>
         </div>
 
         {#if ui.layoutMode === "doubleLine" && playbackStore.nextLine}
-          <div class="next-line-slot">
+          <div class="next-line-slot la-line-next">
             <RubyLine
               line={playbackStore.nextLine}
               annotated={playbackStore.annotationByLine.get(playbackStore.nextLine.index)}
@@ -183,8 +211,8 @@
           </div>
         {/if}
       {:else if playbackStore.nextLine}
-        <p class="placeholder-text music-note">♪ ♪ ♪</p>
-        <div class="next-line-slot">
+        <p class="placeholder-text music-note la-placeholder la-music-note">♪ ♪ ♪</p>
+        <div class="next-line-slot la-line-next">
           <RubyLine
             line={playbackStore.nextLine}
             annotated={playbackStore.annotationByLine.get(playbackStore.nextLine.index)}
@@ -194,11 +222,11 @@
           />
         </div>
       {:else if playbackStore.lyrics && !playbackStore.lyrics.isSynced}
-        <p class="placeholder-text">{i18n.t("overlay.plainLyricsOnly")}</p>
+        <p class="placeholder-text la-placeholder">{i18n.t("overlay.plainLyricsOnly")}</p>
       {:else if playbackStore.lastError}
-        <p class="placeholder-text">{i18n.tError(playbackStore.lastError)}</p>
+        <p class="placeholder-text la-placeholder">{i18n.tError(playbackStore.lastError)}</p>
       {:else}
-        <p class="placeholder-text">{i18n.t("overlay.ready")}</p>
+        <p class="placeholder-text la-placeholder">{i18n.t("overlay.ready")}</p>
       {/if}
     </section>
 
@@ -220,12 +248,14 @@
 {/if}
 
 <style>
-  .overlay-shell {
+  @layer la-overlay-defaults {
+    .overlay-shell {
     position: relative;
     height: 100dvh;
     width: 100%;
     padding: 0.85rem 1.25rem;
     border-radius: var(--radius-lg, 16px);
+    background-color: rgba(11, 14, 20, var(--la-bg-opacity, 0.42));
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -405,8 +435,12 @@
     transition: width 55ms linear;
   }
 
+  .active-line-slot,
   .next-line-slot {
     max-width: 100%;
+  }
+
+  .next-line-slot {
     opacity: 0.72;
   }
 
@@ -442,5 +476,6 @@
     .capsule-btn span {
       display: none;
     }
+  }
   }
 </style>

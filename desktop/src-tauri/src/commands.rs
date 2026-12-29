@@ -24,6 +24,11 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> CoreResult<DesktopBoot
 }
 
 #[tauri::command]
+pub fn get_custom_overlay_css(state: State<'_, AppState>) -> CoreResult<Option<String>> {
+    Ok(state.load_custom_overlay_css())
+}
+
+#[tauri::command]
 pub fn adjust_offset(state: State<'_, AppState>, delta_ms: i64) -> CoreResult<i64> {
     state.engine.adjust_offset(delta_ms)
 }

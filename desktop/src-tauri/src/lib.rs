@@ -16,7 +16,9 @@ use lyrics_core::LyricsEngine;
 use tauri::{Manager, WindowEvent};
 
 use crate::state::{AppState, HydrationCache};
-use crate::sync_loop::{spawn_idle_unload_watcher, spawn_sync_ticker, TauriCoreEventListener};
+use crate::sync_loop::{
+    spawn_custom_css_watcher, spawn_idle_unload_watcher, spawn_sync_ticker, TauriCoreEventListener,
+};
 
 /// Boots the Tauri v2 desktop application with the shared `LyricsEngine` core,
 /// persistent config + OS secret vault, host media session monitor, system tray,
@@ -47,6 +49,7 @@ pub fn run() {
             spawn_idle_unload_watcher(engine.clone());
 
             let app_state = AppState::new(engine.clone(), hydration, &data_dir);
+            let custom_css_path = app_state.custom_overlay_css_path();
             let (initial_hotkey, initial_locale) = app_state
                 .ui_settings
                 .read()
@@ -54,6 +57,7 @@ pub fn run() {
                 .unwrap_or_else(|_| ("Ctrl+Alt+L".to_string(), "system".to_string()));
 
             app.manage(app_state);
+            spawn_custom_css_watcher(app.handle().clone(), custom_css_path);
 
             // Start OS media session monitor (Win11 GSMTC / future Linux MPRIS2).
             let app_handle_for_monitor = app.handle().clone();
@@ -98,6 +102,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,
+            commands::get_custom_overlay_css,
             commands::adjust_offset,
             commands::set_offset,
             commands::refetch_lyrics,
