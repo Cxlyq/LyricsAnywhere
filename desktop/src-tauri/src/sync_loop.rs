@@ -6,14 +6,16 @@
 //! - Runs a 50 ms (20 Hz) ticker that drives debounce maturation and timeline interpolation while
 //!   suppressing redundant `SyncTick` IPC frames when stably paused or stopped.
 
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use lyrics_core::{CoreEventListener, LyricsEngine};
 use lyrics_types::{CoreEvent, PlaybackStatus, SyncSnapshot};
 use tauri::{AppHandle, Emitter};
 
-use crate::state::HydrationCache;
+use crate::state::{read_custom_overlay_css, DesktopEvent, HydrationCache};
 
 /// Bridges asynchronous [`CoreEvent`]s from `LyricsEngine` into Tauri WebViews.
 pub struct TauriCoreEventListener {
@@ -148,4 +150,34 @@ pub fn spawn_idle_unload_watcher(engine: Arc<LyricsEngine>) {
             let _ = engine.unload_if_idle();
         }
     });
+}
+
+/// Spawns a lightweight 2 s metadata watcher for `data_dir/custom-overlay.css` so edits or
+/// removals live-reload into the overlay window without restarting the application.
+pub fn spawn_custom_css_watcher(app_handle: AppHandle, css_path: PathBuf) {
+    tauri::async_runtime::spawn(async move {
+        let mut last_stamp = file_stamp(&css_path);
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        // Consume the immediate first tick since bootstrap already delivered initial CSS.
+        interval.tick().await;
+
+        loop {
+            interval.tick().await;
+            let current_stamp = file_stamp(&css_path);
+            if current_stamp != last_stamp {
+                last_stamp = current_stamp;
+                let css = read_custom_overlay_css(&css_path);
+                let _ =
+                    app_handle.emit("desktop-event", DesktopEvent::CustomOverlayCssChanged(css));
+            }
+        }
+    });
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some((meta.len(), meta.modified().ok()))
 }

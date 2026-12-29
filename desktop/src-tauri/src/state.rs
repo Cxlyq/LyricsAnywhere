@@ -16,6 +16,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::platform::{current_capabilities, DesktopCapabilities};
 
+/// Filename inside `data_dir` holding optional user-authored overlay CSS overrides.
+pub const CUSTOM_OVERLAY_CSS_FILE: &str = "custom-overlay.css";
+/// Safety cap on `custom-overlay.css` size (512 KiB) to prevent accidental memory bloat.
+pub const MAX_CUSTOM_OVERLAY_CSS_BYTES: u64 = 512 * 1024;
+
 /// Floating overlay window runtime visibility and click-through state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -230,6 +235,9 @@ pub struct DesktopBootstrapState {
     pub overlay: OverlayWindowState,
     /// Current UI appearance settings.
     pub ui_settings: DesktopUiSettings,
+    /// Optional user-authored CSS loaded from `data_dir/custom-overlay.css`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_overlay_css: Option<String>,
     /// Currently active track fingerprint, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_track_fingerprint: Option<String>,
@@ -258,6 +266,8 @@ pub enum DesktopEvent {
     OverlayStateChanged(OverlayWindowState),
     /// Cross-window UI settings updated.
     UiSettingsChanged(Box<DesktopUiSettings>),
+    /// User-authored `data_dir/custom-overlay.css` was created, modified, or removed.
+    CustomOverlayCssChanged(Option<String>),
 }
 
 /// In-memory cache of the latest playback/lyrics state for instant window hydration.
@@ -320,6 +330,16 @@ impl AppState {
         &self.data_dir
     }
 
+    /// Returns the path to the optional user-authored `data_dir/custom-overlay.css` file.
+    pub fn custom_overlay_css_path(&self) -> PathBuf {
+        self.data_dir.join(CUSTOM_OVERLAY_CSS_FILE)
+    }
+
+    /// Reads optional user-authored overlay CSS from `data_dir/custom-overlay.css`.
+    pub fn load_custom_overlay_css(&self) -> Option<String> {
+        read_custom_overlay_css(&self.custom_overlay_css_path())
+    }
+
     /// Builds a complete [`DesktopBootstrapState`] snapshot for window initialization.
     pub fn bootstrap_state(&self) -> CoreResult<DesktopBootstrapState> {
         let cache = self
@@ -336,12 +356,14 @@ impl AppState {
             .read()
             .map_err(|_| CoreError::new(ErrorCode::InternalError, "Overlay state lock poisoned"))?
             .clone();
+        let custom_overlay_css = self.load_custom_overlay_css();
 
         Ok(DesktopBootstrapState {
             schema_version: CONTRACT_SCHEMA_VERSION,
             capabilities: current_capabilities(),
             overlay,
             ui_settings,
+            custom_overlay_css,
             active_track_fingerprint: cache.active_track_fingerprint.clone(),
             active_track: cache.active_track.clone(),
             lyrics: cache.lyrics.clone(),
@@ -457,6 +479,29 @@ fn load_ui_settings(path: &Path) -> DesktopUiSettings {
         .unwrap_or_default()
 }
 
+/// Safely reads user-authored `custom-overlay.css`, enforcing UTF-8 and size bounds.
+pub(crate) fn read_custom_overlay_css(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    if meta.len() > MAX_CUSTOM_OVERLAY_CSS_BYTES {
+        eprintln!(
+            "Skipping {} because it exceeds the {} byte safety limit",
+            path.display(),
+            MAX_CUSTOM_OVERLAY_CSS_BYTES
+        );
+        return None;
+    }
+
+    let raw = fs::read_to_string(path).ok()?;
+    if raw.trim().is_empty() {
+        None
+    } else {
+        Some(raw)
+    }
+}
+
 fn mask_secret(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -531,5 +576,45 @@ mod tests {
         assert_eq!(decoded.close_behavior, "hideToTray");
         assert_eq!(decoded.ui_locale, "system");
         assert_eq!(decoded.theme_mode, "system");
+    }
+
+    #[test]
+    fn read_custom_overlay_css_handles_missing_blank_valid_and_oversized_files() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("lyrics_anywhere_css_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let css_path = tmp_dir.join(CUSTOM_OVERLAY_CSS_FILE);
+
+        // Missing file -> None.
+        assert_eq!(read_custom_overlay_css(&css_path), None);
+
+        // Whitespace-only file -> None.
+        fs::write(&css_path, "   \n\t  ").unwrap();
+        assert_eq!(read_custom_overlay_css(&css_path), None);
+
+        // Valid CSS (including vertical Japanese layout) -> Some(content).
+        let valid_css = ".la-stage { writing-mode: vertical-rl; font-family: 'Yu Mincho'; }";
+        fs::write(&css_path, valid_css).unwrap();
+        assert_eq!(
+            read_custom_overlay_css(&css_path).as_deref(),
+            Some(valid_css)
+        );
+
+        // Oversized (> 512 KiB) file -> rejected cleanly as None.
+        let huge = "a".repeat((MAX_CUSTOM_OVERLAY_CSS_BYTES as usize) + 16);
+        fs::write(&css_path, huge).unwrap();
+        assert_eq!(read_custom_overlay_css(&css_path), None);
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn custom_overlay_css_event_serializes_in_camel_case() {
+        let evt =
+            DesktopEvent::CustomOverlayCssChanged(Some(".la-overlay { opacity: 0.9; }".into()));
+        let json = serde_json::to_string(&evt).expect("serialize DesktopEvent");
+        assert!(json.contains("\"event\":\"customOverlayCssChanged\""));
+        assert!(json.contains(".la-overlay"));
     }
 }

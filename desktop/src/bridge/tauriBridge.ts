@@ -39,6 +39,7 @@ export function createTauriBridge(): DesktopBridge {
     },
 
     getBootstrapState: () => invoke<DesktopBootstrapState>("get_bootstrap_state"),
+    getCustomOverlayCss: () => invoke<string | null>("get_custom_overlay_css"),
     adjustOffset: (deltaMs) => invoke<number>("adjust_offset", { deltaMs }),
     setOffset: (offsetMs) => invoke<number>("set_offset", { offsetMs }),
 

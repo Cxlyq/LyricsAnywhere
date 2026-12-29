@@ -526,6 +526,10 @@ export function createMockBridge(): DesktopBridge {
       };
     },
 
+    async getCustomOverlayCss(): Promise<string | null> {
+      return null;
+    },
+
     async adjustOffset(deltaMs: number): Promise<number> {
       offsetMs += deltaMs;
       emitCore({ event: "syncTick", payload: buildSnapshot() });
