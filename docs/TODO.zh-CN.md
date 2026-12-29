@@ -81,7 +81,7 @@
 ## 第二阶段：桌面端 Tauri v2 + Svelte 5（进行中 — Windows 11 优先）
 - [x] 冻结全端通用前后端桥接契约与播放/暂停/切歌时序模型（`docs/client-bridge-contract.zh-CN.md`）及 Windows 11 桌面端 Tauri v2 + Svelte 5 实现规范（`docs/platforms/windows.zh-CN.md`）
 - [x] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发），并整理 Ubuntu 26.04 LTS（`x86_64`）环境文档（`docs/platforms/linux.zh-CN.md`）
-- [x] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器（`feat/desktop-win11-gsmtc-overlay`）
+- [x] Windows 11：WinRT GSMTC 媒体监听（四级多播放器优先级与广告过滤）+ 透明置顶鼠标穿透悬浮窗 + 多语言系统托盘与全局快捷键 + 凭据管理器 + 单实例防多开 + NSIS 打包（`tauri.windows.conf.json`，`v0.2.0`）
 - [x] Linux（L0/L1）：Ubuntu 26.04 LTS 开发环境与基线启动验收 + D-Bus MPRIS2 媒体监听（纯 Rust `zbus`、多播放器优先级、Spotify Snap 广告/类型兼容与切歌脏进度保护，`feat/desktop-linux-mpris`）
 - [x] Linux（L2）：Linux Secret Service 凭据安全存储（`platform/linux/credential_store.rs`，基于 `keyring` `sync-secret-service` + `crypto-rust`，`feat/desktop-linux-secrets`）
 - [x] Linux（L3-A）：悬浮窗鼠标穿透修复（GTK3 `GtkWidget` + 子 WebView 持久化空 `cairo::Region` 并在重新显示时复涂）+ XDG Desktop Portal `GlobalShortcuts`（`Registry.Register` + `ListShortcuts`/`BindShortcuts`/`Activated`，`feat/desktop-linux-overlay`）
@@ -142,3 +142,4 @@
 | 2026-12-29 | 第二阶段（Win11 托盘语言） | 通过 WinRT `GlobalizationPreferences::Languages()` 补齐零 `unsafe` 的 Windows 11 系统显示语言自动识别（`platform/windows/mod.rs` + `tray.rs`，`fix/desktop-win11-tray-system-locale`），解决中文/日文 Windows 默认 `uiLocale="system"` 时系统托盘菜单回退为英文的问题。 | 切出 `feat/desktop-win11-gsmtc-priority` 实现 GSMTC 四级多播放器优先级与广告过滤。 |
 | 2026-12-29 | 第二阶段（Win11 GSMTC 优先级） | 在 `feat/desktop-win11-gsmtc-priority` 将 Windows 11 GSMTC 会话选择升级为确定性四级优先级（播放中音乐软件 > 播放中其它软件 > 未播放音乐软件 > 其它会话），增补 `SessionsChanged` 监听、扩展主流 Windows 音乐播放器识别与 Spotify 广告过滤，并补齐单元测试。 | 切出 `feat/desktop-single-instance` 接入跨平台单实例防多开插件。 |
 | 2026-12-29 | 第二阶段（单实例防多开） | 在 `feat/desktop-single-instance` 将 `tauri-plugin-single-instance` 置于 `desktop/src-tauri/src/lib.rs` 首位插件，二次启动或托盘后台态双击图标时自动唤起并聚焦已有主窗口，杜绝全局快捷键冲突与重复实例。 | 切出 `build/desktop-windows-packaging-v0.2.0` 补齐 Windows 11 NSIS 打包配置、双平台 Release 工作流与文档并升版至 `0.2.0`。 |
+| 2026-12-29 | 第二阶段（Win11 打包 v0.2.0） | 在 `build/desktop-windows-packaging-v0.2.0` 新增 `desktop/src-tauri/tauri.windows.conf.json`（NSIS `currentUser` 免 UAC 安装、中/日/英向导语言、GPLv3 协议与 WebView2 引导）、将桌面端三处版本号严格对齐至 `0.2.0`（`core/` 保持 `0.1.0`）、完善 `.github/workflows/release.yml` 双平台 Release Notes 与 PowerShell 校验命令、同步更新双语 README 与 Windows 规范文档，并在本机实测构建 `LyricsAnywhere_0.2.0_x64-setup.exe`。 | 用户在本机 Windows 11 实装验收 `LyricsAnywhere_0.2.0_x64-setup.exe` 后推送 `v0.2.0` 标签触发双平台正式 Draft Release。 |

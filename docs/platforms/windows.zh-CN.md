@@ -195,7 +195,13 @@ export interface DesktopBootstrapState {
 
 ### 4.1 WinRT GSMTC 媒体监听（`gsmtc.rs`）
 - 使用官方 `windows` crate 调用 `GlobalSystemMediaTransportControlsSessionManager`。
-- 订阅 `CurrentSessionChanged`，并对当前活跃会话订阅 `MediaPropertiesChanged`、`TimelinePropertiesChanged`、`PlaybackInfoChanged`。
+- 订阅 `CurrentSessionChanged` 与 `SessionsChanged`，并对当前活跃会话订阅 `MediaPropertiesChanged`、`TimelinePropertiesChanged`、`PlaybackInfoChanged`。
+- **四级多播放器优先级与广告过滤**（对齐 Linux `mpris.rs`）：
+  1. 正在播放的专属音乐软件（Spotify、Apple Music、网易云音乐、QQ 音乐、酷狗、酷我、YesPlayMusic、YouTube Music Desktop、foobar2000、MusicBee、AIMP、Tidal、Qobuz、Amazon Music、Windows Media Player、VLC、mpv 等）
+  2. 正在播放的其它媒体软件（如 Edge、Chrome、Firefox 等浏览器标签页）
+  3. 未播放（暂停/停止）的专属音乐软件（暂停 > 停止）
+  4. 其它未播放会话
+  - 自动过滤 Spotify 广告条目，避免触发无效搜词。
 - **切歌脏进度清洗（关键防抖配合）**：
   - Windows GSMTC 在切歌瞬间经常先触发 `MediaPropertiesChanged`，再隔几十毫秒才触发 `TimelinePropertiesChanged`，导致短暂出现**“新歌标题 + 上一首歌末尾的 `position` + 旧 `LastUpdatedTime`”**。
   - 过滤规则：检测到 `(title, artist)` 变化但 `LastUpdatedTime` 仍等于上一首歌的时间戳（或时长变化且进度仍停留在旧歌末尾）时，先将初始 `position_ms` 归零（配当前墙上时间 `captured_at_ms`），待新的 `TimelinePropertiesChanged` 到达后再刷新精确锚点；叠加 Core 侧 250ms 防抖可彻底杜绝进度条闪跳。
@@ -214,8 +220,19 @@ export interface DesktopBootstrapState {
 
 ### 4.4 Windows 三目录路径映射（`paths.rs`）
 - `cache_dir`：`%LOCALAPPDATA%\LyricsAnywhere\cache`
-- `data_dir`：`%APPDATA%\LyricsAnywhere\data`
+- `data_dir`：`%APPDATA%\LyricsAnywhere\data`（同时存放可选热重载样式 `custom-overlay.css`）
 - `assets_dir`：`%LOCALAPPDATA%\LyricsAnywhere\assets`
+
+### 4.5 系统托盘语言、单实例防多开与 NSIS 打包
+- **托盘系统语言自动识别**：当 `uiLocale` 为 `"system"` 时，通过零 `unsafe` 的 WinRT `GlobalizationPreferences::Languages()` 自动读取 Windows 显示语言，确保中文/日文系统下托盘右键菜单与主界面语言一致。
+- **单实例防多开**：通过 `tauri-plugin-single-instance`（首位插件）拦截重复启动，程序最小化在托盘时再次双击快捷方式会自动唤起并聚焦已有主窗口。
+- **Windows NSIS 安装包配置（`tauri.windows.conf.json`）**：
+  - 默认 `currentUser` 免 UAC 安装模式、附带 GPL-3.0-only 许可协议页、`downloadBootstrapper` WebView2 兜底引导，支持英文 / 简体中文 / 日文安装向导语言选择。
+  - 本机打包命令：
+    ```powershell
+    pnpm --dir desktop tauri build --bundles nsis
+    ```
+  - 输出产物：`desktop/src-tauri/target/release/bundle/nsis/LyricsAnywhere_<version>_x64-setup.exe`。
 
 ---
 

@@ -24,17 +24,22 @@
 | 平台模块 | 当前状态 | 说明 |
 | :--- | :--- | :--- |
 | **Rust 共享核心 (`core/`)** | 已发布（`core-v0.1.0`） | 时间轴同步、多级歌词瀑布流、双库存储、代理层、Vibrato 注音、翻译器、LLM 精讲、UniFFI 导出 |
-| **Linux 桌面端 (`desktop/`)** | **首个预览版（`v0.1.0-linux.1`）** | `.deb` + `.AppImage` + 可选独立 GNOME Shell 46–50 Wayland 置顶扩展 |
-| **Windows 11 桌面端 (`desktop/`)** | 开发中（代码底座已就绪，待回归验证后发布） | WinRT GSMTC、凭据管理器、透明穿透悬浮窗、系统托盘与热键 |
+| **Windows 11 桌面端 (`desktop/`)** | **正式版（`v0.2.0`）** | NSIS 安装包（`*-setup.exe`）、WinRT GSMTC 四级优先级、凭据管理器、穿透悬浮窗、托盘与热键、单实例防多开 |
+| **Linux 桌面端 (`desktop/`)** | **正式版（`v0.2.0`）** | `.deb` + `.AppImage` + 可选独立 GNOME Shell 46–50 Wayland 置顶扩展 |
 | **Android 16+ 客户端 (`android/`)** | 规划中 | Kotlin + Jetpack Compose + `lyrics-ffi`（UniFFI） |
 
 ---
 
-## 安装指南（Linux）
+## 安装指南
 
 前往 [GitHub Releases](https://github.com/Cxlyq/LyricsAnywhere/releases) 页面下载最新构建产物：
 
-### 1. 应用本体（`.deb` 或 `.AppImage`）
+### Windows 11（NSIS 安装包）
+
+1. 下载 **`LyricsAnywhere_*_x64-setup.exe`** 并双击安装（采用当前用户 `currentUser` 免 UAC 权限安装，安装向导支持简体中文、日文与英文）。
+2. 从开始菜单或桌面快捷方式启动 **LyricsAnywhere**；若程序已最小化在系统托盘，再次双击快捷方式会自动唤起并聚焦已有主窗口。
+
+### Linux（`.deb` / `.AppImage` 与可选 GNOME 扩展）
 
 - **Ubuntu / Debian 系（`.deb`）**：
   ```bash
@@ -45,22 +50,20 @@
   chmod +x LyricsAnywhere_*_amd64.AppImage
   ./LyricsAnywhere_*_amd64.AppImage
   ```
+- **可选：GNOME Wayland 始终置顶扩展（GNOME Shell 46–50）**：
+  Wayland 协议禁止普通窗口自行置顶于其他应用之上。为保证 KDE、Hyprland、X11 等非 GNOME 用户零冗余，GNOME 配套扩展与本体**完全独立打包**（`lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip`）：
+  ```bash
+  gnome-extensions install --force lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip
+  gnome-extensions enable lyrics-anywhere-overlay@cxlyq.g.gmail.com
 
-### 2. 可选：GNOME Wayland 始终置顶扩展（GNOME Shell 46–50）
-Wayland 协议禁止普通窗口自行置顶于其他应用之上。为保证 KDE、Hyprland、X11 等非 GNOME 用户零冗余，GNOME 配套扩展与本体**完全独立打包**（`lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip`）：
+  # 可选：打开扩展设置，随时切换「始终置顶」或「跨所有工作区显示」
+  gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
+  ```
 
-```bash
-gnome-extensions install --force lyrics-anywhere-overlay@cxlyq.g.gmail.com.shell-extension.zip
-gnome-extensions enable lyrics-anywhere-overlay@cxlyq.g.gmail.com
-
-# 可选：打开扩展设置，随时切换「始终置顶」或「跨所有工作区显示」
-gnome-extensions prefs lyrics-anywhere-overlay@cxlyq.g.gmail.com
-```
-
-### 3. 首次使用三步上手
+### 首次使用三步上手
 1. 打开 **资源与存储（Assets & Storage）** 按需下载日语词典（轻量省内存推荐 **IPADIC**，高精注音可选 **UniDic**），安装包本体保持精简的同时即可离线显示振假名与罗马音。
 2. *（可选）* 打开 **代理与 AI 服务（Proxy & AI Services）** 配置代理、填入你的大模型 API Key（可点击**测试连通性**一键验证）并启用翻译服务。
-3. 打开 Spotify 或任意支持 MPRIS2 的播放器放一首歌——歌词、振假名、罗马音与译文会自动浮现；按 **`Ctrl+Alt+L`**（或右键托盘菜单）即可随时切换悬浮窗鼠标穿透锁。
+3. 打开 Spotify、Apple Music、网易云音乐、QQ 音乐或任意支持 GSMTC / MPRIS2 的播放器放一首歌——歌词、振假名、罗马音与译文会自动浮现；按 **`Ctrl+Alt+L`**（或右键托盘菜单）即可随时切换悬浮窗鼠标穿透锁。
 
 ---
 

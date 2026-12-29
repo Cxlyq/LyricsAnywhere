@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build (e.g. v0.1.0-linux.1 or v0.1.0)"
+        description: "Release tag to build (e.g. v0.2.0 or v0.2.0-rc.1)"
         required: true
         type: string
       include_windows:
         description: "Also build Windows 11 NSIS installer"
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -242,6 +242,11 @@ jobs:
 
           > **Draft Release** — Review artifacts and checksums before clicking **Publish release**.
 
+          ### Windows 11 Installation
+          - **Windows Installer (`*-setup.exe`)**:
+            1. Download `LyricsAnywhere_*_x64-setup.exe` and double-click to install (per-user `currentUser` install, no Administrator/UAC prompt required; supports English / Simplified Chinese / Japanese installer languages).
+            2. Launch **LyricsAnywhere** from the Start Menu or Desktop shortcut. On Windows 11, Edge WebView2 Runtime is pre-installed (and bootstrapped automatically if missing).
+
           ### Linux Installation
           - **Ubuntu / Debian (`.deb`)**:
             ```bash
@@ -259,9 +264,14 @@ jobs:
             ```
 
           ### Integrity Verification
-          ```bash
-          sha256sum -c SHA256SUMS.txt
-          ```
+          - **Linux**:
+            ```bash
+            sha256sum -c SHA256SUMS.txt
+            ```
+          - **Windows (PowerShell)**:
+            ```powershell
+            Get-FileHash .\LyricsAnywhere_*_x64-setup.exe -Algorithm SHA256
+            ```
 
           Japanese dictionaries (IPADIC / UniDic) are downloaded on demand inside **Assets & Storage** to keep the app bundle minimal.
           EOF
