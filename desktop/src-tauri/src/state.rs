@@ -305,15 +305,18 @@ pub struct AppState {
     ui_settings_path: PathBuf,
 }
 
+const INSTALLER_LOCALE_FILE: &str = "installer-locale.txt";
+
 impl AppState {
-    /// Creates a new [`AppState`] and loads persisted `ui-settings.json` if present.
+    /// Creates a new [`AppState`], loads persisted `ui-settings.json` if present,
+    /// and applies any one-shot locale handoff written by the Windows NSIS installer.
     pub fn new(
         engine: Arc<LyricsEngine>,
         hydration: Arc<RwLock<HydrationCache>>,
         data_dir: &Path,
     ) -> Self {
         let ui_settings_path = data_dir.join("ui-settings.json");
-        let ui_settings = load_ui_settings(&ui_settings_path);
+        let ui_settings = load_initial_ui_settings(data_dir, &ui_settings_path);
         Self {
             engine,
             hydration,
@@ -375,26 +378,7 @@ impl AppState {
 
     /// Persists updated [`DesktopUiSettings`] into `data_dir/ui-settings.json`.
     pub fn save_ui_settings(&self, settings: DesktopUiSettings) -> CoreResult<()> {
-        if let Some(parent) = self.ui_settings_path.parent() {
-            fs::create_dir_all(parent).map_err(|err| {
-                CoreError::new(
-                    ErrorCode::StorageError,
-                    format!("Failed to create UI settings directory: {err}"),
-                )
-            })?;
-        }
-        let serialized = serde_json::to_string_pretty(&settings).map_err(|err| {
-            CoreError::new(
-                ErrorCode::InternalError,
-                format!("Failed to serialize UI settings: {err}"),
-            )
-        })?;
-        fs::write(&self.ui_settings_path, serialized).map_err(|err| {
-            CoreError::new(
-                ErrorCode::StorageError,
-                format!("Failed to write UI settings file: {err}"),
-            )
-        })?;
+        write_ui_settings_file(&self.ui_settings_path, &settings)?;
 
         let mut guard = self
             .ui_settings
@@ -477,6 +461,58 @@ fn load_ui_settings(path: &Path) -> DesktopUiSettings {
         .ok()
         .and_then(|raw| serde_json::from_str::<DesktopUiSettings>(&raw).ok())
         .unwrap_or_default()
+}
+
+fn write_ui_settings_file(path: &Path, settings: &DesktopUiSettings) -> CoreResult<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|err| {
+            CoreError::new(
+                ErrorCode::StorageError,
+                format!("Failed to create UI settings directory: {err}"),
+            )
+        })?;
+    }
+    let serialized = serde_json::to_string_pretty(settings).map_err(|err| {
+        CoreError::new(
+            ErrorCode::InternalError,
+            format!("Failed to serialize UI settings: {err}"),
+        )
+    })?;
+    fs::write(path, serialized).map_err(|err| {
+        CoreError::new(
+            ErrorCode::StorageError,
+            format!("Failed to write UI settings file: {err}"),
+        )
+    })
+}
+
+fn consume_installer_locale(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let raw = fs::read_to_string(path).ok();
+    let _ = fs::remove_file(path);
+
+    let normalized = raw?
+        .trim()
+        .trim_start_matches('\u{feff}')
+        .to_ascii_lowercase();
+    match normalized.as_str() {
+        "en" => Some("en".to_string()),
+        "zh-cn" | "zh" => Some("zh-CN".to_string()),
+        "ja" => Some("ja".to_string()),
+        _ => None,
+    }
+}
+
+fn load_initial_ui_settings(data_dir: &Path, ui_settings_path: &Path) -> DesktopUiSettings {
+    let mut settings = load_ui_settings(ui_settings_path);
+    let installer_locale_path = data_dir.join(INSTALLER_LOCALE_FILE);
+    if let Some(locale) = consume_installer_locale(&installer_locale_path) {
+        settings.ui_locale = locale;
+        let _ = write_ui_settings_file(ui_settings_path, &settings);
+    }
+    settings
 }
 
 /// Safely reads user-authored `custom-overlay.css`, enforcing UTF-8 and size bounds.
@@ -616,5 +652,50 @@ mod tests {
         let json = serde_json::to_string(&evt).expect("serialize DesktopEvent");
         assert!(json.contains("\"event\":\"customOverlayCssChanged\""));
         assert!(json.contains(".la-overlay"));
+    }
+
+    #[test]
+    fn consumes_installer_locale_once_and_persists_override() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "lyrics_anywhere_installer_locale_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+
+        let settings_path = tmp_dir.join("ui-settings.json");
+        let handoff_path = tmp_dir.join(INSTALLER_LOCALE_FILE);
+
+        // Pre-existing settings with "system" should be overridden once by the installer choice.
+        let initial = DesktopUiSettings {
+            ui_locale: "system".to_string(),
+            ..DesktopUiSettings::default()
+        };
+        write_ui_settings_file(&settings_path, &initial).unwrap();
+        fs::write(&handoff_path, "\u{feff}en\r\n").unwrap();
+
+        let loaded = load_initial_ui_settings(&tmp_dir, &settings_path);
+        assert_eq!(loaded.ui_locale, "en");
+        assert!(!handoff_path.exists());
+        assert_eq!(load_ui_settings(&settings_path).ui_locale, "en");
+
+        // Later in-app changes must persist normally without being overwritten.
+        let mut user_changed = loaded;
+        user_changed.ui_locale = "ja".to_string();
+        write_ui_settings_file(&settings_path, &user_changed).unwrap();
+        assert_eq!(
+            load_initial_ui_settings(&tmp_dir, &settings_path).ui_locale,
+            "ja"
+        );
+
+        // Invalid handoff content is ignored and still cleaned up.
+        fs::write(&handoff_path, "invalid-locale").unwrap();
+        assert_eq!(
+            load_initial_ui_settings(&tmp_dir, &settings_path).ui_locale,
+            "ja"
+        );
+        assert!(!handoff_path.exists());
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

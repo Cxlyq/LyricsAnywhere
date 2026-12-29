@@ -229,6 +229,7 @@ All fallible commands return `Result<T, CoreError>` so frontend error handling s
 - **Single-Instance Guard**: Registered first via `tauri-plugin-single-instance`; re-launching the shortcut while running or minimized in the tray focuses the existing Main window instead of spawning a conflicting duplicate process.
 - **Windows NSIS Installer (`tauri.windows.conf.json`)**:
   - Per-user `currentUser` install mode (no UAC elevation required), GPL-3.0-only license page, `downloadBootstrapper` WebView2 fallback, and English / Simplified Chinese / Japanese installer wizard languages.
+  - A post-install NSIS hook (`packaging/windows/installer-hooks.nsh`) writes the chosen wizard language (`en` / `zh-CN` / `ja`) to `%APPDATA%\LyricsAnywhere\data\installer-locale.txt`, which `AppState::new` consumes once on startup so the app UI and system tray open in the exact language picked during installation.
   - Local build command:
     ```powershell
     pnpm --dir desktop tauri build --bundles nsis
