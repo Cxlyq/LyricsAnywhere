@@ -25,6 +25,11 @@ use crate::sync_loop::{
 /// and global overlay unlock shortcut.
 pub fn run() {
     let builder = tauri::Builder::default()
+        // Register single-instance FIRST so duplicate launches exit before binding global
+        // shortcuts or touching SQLite, and focus the existing Main window instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let storage = platform::resolve_storage_paths()
