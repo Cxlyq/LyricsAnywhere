@@ -1,8 +1,8 @@
 # LyricsAnywhere 开发进度与待办看板（TODO）
 
 > 语言：[English](TODO.md) | **简体中文**
-> **最后更新**：2026-12-28
-> **当前阶段**：`第二阶段：桌面端 Tauri v2`（第一阶段 Rust Core M0–M6 已全部完成并打标签 `core-v0.1.0`）
+> **最后更新**：2026-12-29
+> **当前阶段**：`第二阶段：桌面端 Tauri v2（Linux 适配）`（第一阶段 Rust Core M0–M6 已完成并打标签 `core-v0.1.0`；Windows 11 桌面端已基本完成）
 > **当前分支**：`main`
 > **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
 
@@ -82,7 +82,10 @@
 - [x] 冻结全端通用前后端桥接契约与播放/暂停/切歌时序模型（`docs/client-bridge-contract.zh-CN.md`）及 Windows 11 桌面端 Tauri v2 + Svelte 5 实现规范（`docs/platforms/windows.zh-CN.md`）
 - [x] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发），并整理 Ubuntu 26.04 LTS（`x86_64`）环境文档（`docs/platforms/linux.zh-CN.md`）
 - [x] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器（`feat/desktop-win11-gsmtc-overlay`）
-- [ ] Linux：MPRIS2 媒体监听 + X11 / Wayland (`wlr-layer-shell`) 悬浮窗 + GNOME Wayland 兼容/顶栏模式
+- [x] Linux（L0/L1）：Ubuntu 26.04 LTS 开发环境与基线启动验收 + D-Bus MPRIS2 媒体监听（纯 Rust `zbus`、多播放器优先级、Spotify Snap 广告/类型兼容与切歌脏进度保护，`feat/desktop-linux-mpris`）
+- [ ] Linux（L2）：Linux Secret Service 凭据安全存储（`platform/linux/credential_store.rs`，基于 `keyring` `sync-secret-service`）
+- [ ] Linux（L3）：悬浮窗鼠标穿透（GTK3/Wayland 输入区域修复）、XDG Desktop Portal `GlobalShortcuts`、GNOME Wayland 方案 A 完善与方案 B 配套 GNOME Shell 扩展
+- [ ] Linux（L4）：Ubuntu 端到端实机联调与 `.deb` / `.AppImage` 打包配置（`tauri.linux.conf.json`）
 - [x] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
 - [x] 单句歌词 AI 精讲侧边卡片 UI
 - [x] 桌面端 UI 视觉重构（方案 A Fluent 2 × Linear/Apple 极简设计准则与语义 Token、固定视口独立滚动分栏、浮动 Toast 与悬浮窗毛玻璃胶囊、优雅退出与中/日/英多语言）
@@ -125,3 +128,4 @@
 | 2026-12-29 | 第二阶段（多语言 UI） | 在 `feat/desktop-i18n-multilang` 完成简体中文（`zh-CN`）、日文（`ja`）、英文（`en`）全动态界面多语言支持：零依赖强类型 Svelte 5 Runes i18n 模块（`desktop/src/i18n/`）、默认跟随系统的 `uiLocale` 设置（与歌词翻译语言 `CoreConfig.targetLang` 解耦）、自动同步 `<html lang>`、本地化全部 `CoreError.code` 与内置词典简介，以及系统托盘菜单实时切换重建（`tray::update_tray_language`）。 | 切出 `feat/desktop-ui-redesign` 落地桌面端 UI 设计准则（方案 A）并全面重构主窗口与悬浮窗视觉。 |
 | 2026-12-29 | 第二阶段（UI 重构） | 在 `feat/desktop-ui-redesign` 落盘双语桌面端 UI 设计准则（`docs/desktop-ui-guidelines(.zh-CN).md`）并全面重构主窗口与悬浮窗：基于 `color-scheme` + `light-dark()` 的 `tokens.css` 语义色彩与浅/深/跟随系统 `themeMode` 切换、固定 `100dvh` 视口独立滚动 App Shell（歌词自动居中跟随 + 窄窗图标栏 + `@container` 容器查询自适应）、右下角浮动 `ToastHost`（`popover="manual"`）以及悬停浮现毛玻璃控制胶囊的纯净悬浮歌词舞台。 | 可在 Windows 11 运行 `pnpm --dir desktop tauri dev` 体验新界面，随后推进 Linux MPRIS2 适配或第三阶段 Android 客户端。 |
 | 2026-12-29 | 第二阶段（同步歌词修复） | 修复 `LrclibProvider::fetch_best` 在 `/api/get` 精确命中纯文本记录时提前短路、跳过 `/api/search` 同步歌词打分优选的缺陷，补充双场景回归单测，并在主窗口显示「同步歌词 / 纯文本」状态徽章、悬浮窗新增纯文本无时间轴明确提示（`fix/core-desktop-prefer-synced-lyrics`）。 | 继续 Windows 11 实机听歌验证，随后推进 Linux MPRIS2 适配或第三阶段 Android 客户端。 |
+| 2026-12-29 | 第二阶段（Linux L0/L1） | 完成 Ubuntu 26.04.1 LTS（GNOME Wayland）开发环境验收与基线启动实测（顶栏托盘与透明渲染正常，记录 Wayland 鼠标穿透问题待 L3 修复）；在 `feat/desktop-linux-mpris` 实现纯 Rust `zbus` D-Bus MPRIS2 媒体监听（`platform/linux/mpris.rs`），支持多播放器优先级、`ignored_media_apps` 过滤、Spotify 广告过滤、`u64`/`i64` `mpris:length` 兼容、漂移感知对账与切歌 `DirtyPositionGuard`，13 项桌面 Rust 单测及 `fmt`/`clippy -D warnings` 全绿通过。 | 实机验证 Spotify Snap 歌词联动，随后切出 `feat/desktop-linux-secrets` 进入 L2（Linux Secret Service 密钥库）。 |
