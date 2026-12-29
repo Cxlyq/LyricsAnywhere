@@ -95,7 +95,7 @@ Svelte 5 前端（`desktop/src/`）以及 Tauri 公共命令/同步/配置层（
 | **悬浮窗鼠标穿透** | `overlay.rs`（GTK3 `GtkWidget` + 子 WebView 递归持久化空 `cairo::Region`） | 针对拥有原生窗口的组件持久化设置空输入区域并在重显时复涂，确保 Wayland 与 X11 下锁定后鼠标点击稳定穿透。 |
 | **全局穿透解锁快捷键** | `portal_shortcuts.rs`（纯 Rust `zbus` XDG Desktop Portal `GlobalShortcuts`） | 调用 `Registry.Register("org.lyricsanywhere.desktop")`，二次启动通过 `ListShortcuts` 静默复用授权，在 GNOME Wayland / KDE Plasma 6 / Hyprland 下响应 `Ctrl+Alt+L`；X11 会话自动回退至 Tauri X11 全局快捷键。 |
 | **GNOME Wayland 悬浮置顶** | 配套 GNOME Shell 46–50 扩展（`desktop/linux-gnome-extension/lyrics-anywhere-overlay@cxlyq.g.gmail.com/`） | 与应用本体**完全独立打包**；自动为 `LyricsAnywhere Overlay` 应用 `make_above()` 置顶，并在扩展设置页提供实时生效的「始终置顶」与「跨所有工作区显示（`stick()`）」开关。 |
-| **外部自定义悬浮窗 CSS** | 跨端公共模块 `custom_css.rs`（`$XDG_DATA_HOME/lyrics-anywhere/custom-overlay.css`） | 支持 2 秒自动热重载，详见 [悬浮窗外部自定义 CSS 指南](../overlay-css-customization.zh-CN.md)。 |
+| **外部自定义悬浮窗 CSS** | 跨端公共模块 `custom_css.rs`（`$XDG_DATA_HOME/LyricsAnywhere/custom-overlay.css`） | 支持 2 秒自动热重载，详见 [悬浮窗外部自定义 CSS 指南](../overlay-css-customization.zh-CN.md)。 |
 
 ---
 

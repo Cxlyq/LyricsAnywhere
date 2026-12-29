@@ -498,6 +498,13 @@ impl LlmProvider for AnthropicProvider {
             .await?;
 
         let value = parse_response_json(resp, cancel).await?;
+        if req.json_mode && value.get("stop_reason").and_then(Value::as_str) == Some("max_tokens") {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "Anthropic response was truncated by max_tokens limit (stop_reason=max_tokens)",
+            )
+            .with_detail("stop_reason=max_tokens (max_tokens limit reached)"));
+        }
         let blocks = value
             .get("content")
             .and_then(Value::as_array)
@@ -543,6 +550,7 @@ impl LlmProvider for AnthropicProvider {
             .await?;
 
         let mut full = String::new();
+        let mut truncated_by_limit = false;
         consume_sse_data(resp, cancel, |data| {
             let parsed: Value = serde_json::from_str(data).map_err(|err| {
                 CoreError::new(
@@ -551,6 +559,12 @@ impl LlmProvider for AnthropicProvider {
                 )
                 .with_detail(err.to_string())
             })?;
+            if parsed.get("type").and_then(Value::as_str) == Some("message_delta")
+                && parsed.pointer("/delta/stop_reason").and_then(Value::as_str)
+                    == Some("max_tokens")
+            {
+                truncated_by_limit = true;
+            }
             if parsed.get("type").and_then(Value::as_str) == Some("content_block_delta") {
                 if let Some(delta) = parsed.pointer("/delta/text").and_then(Value::as_str) {
                     if !delta.is_empty() {
@@ -562,6 +576,14 @@ impl LlmProvider for AnthropicProvider {
             Ok(())
         })
         .await?;
+
+        if req.json_mode && truncated_by_limit {
+            return Err(CoreError::retryable(
+                ErrorCode::ProviderError,
+                "Anthropic stream was truncated by max_tokens limit (stop_reason=max_tokens)",
+            )
+            .with_detail("stop_reason=max_tokens (max_tokens limit reached)"));
+        }
 
         Ok(full)
     }

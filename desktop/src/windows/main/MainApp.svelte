@@ -245,6 +245,9 @@
         playbackStore.handleCoreEvent(evt);
         explainerStore.handleCoreEvent(evt);
         assetsStore.handleCoreEvent(evt);
+        if (evt.event === "errorOccurred" && evt.payload.code !== "LYRICS_NOT_FOUND") {
+          pushToast(i18n.tError(evt.payload), "error");
+        }
         if (
           evt.event === "assetStateChanged" &&
           (evt.payload.state.status === "installed" ||

@@ -94,7 +94,7 @@ The Svelte 5 frontend (`desktop/src/`) and Tauri command/sync layer (`desktop/sr
 | **Overlay Click-Through** | `overlay.rs` (GTK3 `GtkWidget` + child WebView empty `cairo::Region`) | Persistently applies an empty input shape on widgets with native windows (re-applied on overlay re-show) so locked click-through works reliably on Wayland & X11. |
 | **Global Unlock Shortcut** | `portal_shortcuts.rs` (pure-Rust `zbus` XDG Desktop Portal `GlobalShortcuts`) | Calls `Registry.Register("org.lyricsanywhere.desktop")`, reuses `ListShortcuts` silently on subsequent launches, and triggers `Ctrl+Alt+L` lock/unlock on GNOME Wayland / KDE Plasma 6 / Hyprland. Falls back to Tauri X11 global shortcut on X11 sessions. |
 | **GNOME Wayland Always-on-Top** | Companion GNOME Shell 46–50 extension (`desktop/linux-gnome-extension/lyrics-anywhere-overlay@cxlyq.g.gmail.com/`) | Packaged **separately** from the app bundle; automatically applies `make_above()` to `LyricsAnywhere Overlay` and exposes live-toggleable `keep-above` and `keep-on-all-workspaces` (`stick()`) switches in Extension Preferences. |
-| **External Custom Overlay CSS** | Shared `custom_css.rs` (`$XDG_DATA_HOME/lyrics-anywhere/custom-overlay.css`) | 2 s live hot-reload; see [Custom Overlay CSS Guide](../overlay-css-customization.md). |
+| **External Custom Overlay CSS** | Shared `custom_css.rs` (`$XDG_DATA_HOME/LyricsAnywhere/custom-overlay.css`) | 2 s live hot-reload; see [Custom Overlay CSS Guide](../overlay-css-customization.md). |
 
 ---
 

@@ -3,11 +3,14 @@
 //! All command names and camelCase payloads match `docs/platforms/windows.md` §3.2
 //! and `desktop/src/bridge/tauriBridge.ts`.
 
+use std::sync::Arc;
+
+use lyrics_core::LyricsEngine;
 use lyrics_types::{
-    AnnotationResult, AnnotatorConfig, AssetDescriptor, CacheScope, CoreError, CoreResult,
-    ErrorCode, ExplainLineRequest, LineExplanation, LlmConnectivityResult, LlmProfile,
+    AnnotationResult, AnnotatorConfig, AssetDescriptor, CacheScope, CoreError, CoreEvent,
+    CoreResult, ErrorCode, ExplainLineRequest, LineExplanation, LlmConnectivityResult, LlmProfile,
     LyricDocument, LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats,
-    TrackIdentity, TranslatorConfig,
+    TrackIdentity, TranslationResult, TranslatorConfig,
 };
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
@@ -66,7 +69,7 @@ pub async fn refetch_lyrics(
 
     let _ = state.engine.annotate_lyrics(&doc);
     if state.engine.config()?.active_translator.is_some() {
-        let _ = state.engine.translate_lyrics(&doc, &track, &cancel).await;
+        spawn_background_translation(state.engine.clone(), doc.clone(), track);
     }
     Ok(doc)
 }
@@ -94,7 +97,7 @@ pub async fn select_lyrics_candidate(
         .await?;
     let _ = state.engine.annotate_lyrics(&doc);
     if state.engine.config()?.active_translator.is_some() {
-        let _ = state.engine.translate_lyrics(&doc, &track, &cancel).await;
+        spawn_background_translation(state.engine.clone(), doc.clone(), track);
     }
     Ok(doc)
 }
@@ -107,6 +110,9 @@ pub fn import_manual_lyrics(
 ) -> CoreResult<LyricDocument> {
     let doc = state.engine.import_manual_lyrics(&track, &raw_lrc)?;
     let _ = state.engine.annotate_lyrics(&doc);
+    if state.engine.config()?.active_translator.is_some() {
+        spawn_background_translation(state.engine.clone(), doc.clone(), track);
+    }
     Ok(doc)
 }
 
@@ -337,7 +343,51 @@ pub fn save_active_translator(
     );
     state.engine.update_active_translator(merged, target_lang)?;
     let updated = state.engine.config()?;
-    config_store::persist_core_config(state.data_dir(), &updated)
+    config_store::persist_core_config(state.data_dir(), &updated)?;
+
+    // Immediately apply translation changes to the currently active song so users do not
+    // have to switch tracks or manually refetch after enabling/changing a translator.
+    let active_pair = state
+        .hydration
+        .read()
+        .ok()
+        .and_then(|cache| Some((cache.active_track.clone()?, cache.lyrics.clone()?)));
+
+    if let Some((track, doc)) = active_pair {
+        if updated.active_translator.is_some() {
+            spawn_background_translation(state.engine.clone(), doc, track);
+        } else {
+            if let Ok(mut cache) = state.hydration.write() {
+                cache.translation = None;
+            }
+            state
+                .engine
+                .emit(CoreEvent::TranslationReady(TranslationResult {
+                    lyric_doc_id: doc.id,
+                    provider_id: "none".to_string(),
+                    target_lang: updated.target_lang,
+                    lines: Vec::new(),
+                    ruby_overrides: None,
+                }));
+        }
+    }
+
+    Ok(())
+}
+
+fn spawn_background_translation(
+    engine: Arc<LyricsEngine>,
+    doc: LyricDocument,
+    track: TrackIdentity,
+) {
+    let cancel = engine.current_track_cancel_token();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = engine.translate_lyrics(&doc, &track, &cancel).await {
+            if err.code != ErrorCode::Cancelled {
+                engine.emit(CoreEvent::ErrorOccurred(err));
+            }
+        }
+    });
 }
 
 #[tauri::command]
