@@ -79,7 +79,7 @@ pub fn setup_tray_and_shortcuts(app: &AppHandle, initial_hotkey: &str, initial_l
     if let Err(err) = build_tray(app, initial_locale) {
         eprintln!("Failed to initialize system tray: {err}");
     }
-    if let Err(err) = register_unlock_hotkey(app, initial_hotkey) {
+    if let Err(err) = register_unlock_hotkey(app, initial_hotkey, false) {
         eprintln!("Failed to register global unlock shortcut '{initial_hotkey}': {err}");
     }
 }
@@ -130,6 +130,13 @@ pub fn toggle_overlay_locked(app: &AppHandle) -> CoreResult<bool> {
 
 /// Applies visibility to the overlay window and emits `DesktopEvent`.
 pub fn apply_overlay_visible(app: &AppHandle, visible: bool) -> CoreResult<()> {
+    let is_locked = app
+        .state::<AppState>()
+        .overlay_state
+        .read()
+        .map(|g| g.locked)
+        .unwrap_or(false);
+
     if let Some(overlay) = app.get_webview_window("overlay") {
         let res = if visible {
             overlay.show()
@@ -142,6 +149,12 @@ pub fn apply_overlay_visible(app: &AppHandle, visible: bool) -> CoreResult<()> {
                 format!("Failed to toggle overlay visibility: {err}"),
             )
         })?;
+
+        // Re-apply click-through input region after re-showing a locked overlay so Wayland/GTK3
+        // surfaces never regain pointer capture on map.
+        if visible && is_locked {
+            let _ = platform::set_overlay_click_through(&overlay, true);
+        }
     }
 
     let state = app.state::<AppState>();
@@ -184,8 +197,19 @@ pub fn graceful_quit(app: &AppHandle) {
     app.exit(0);
 }
 
-/// Re-registers the global shortcut used to lock/unlock overlay click-through mode.
-pub fn register_unlock_hotkey(app: &AppHandle, shortcut: &str) -> CoreResult<()> {
+/// Re-registers the global shortcut used to lock/unlock overlay click-through mode
+/// via the active platform backend (XDG Portal on Wayland, `tauri-plugin-global-shortcut`
+/// on Windows and X11).
+pub fn register_unlock_hotkey(
+    app: &AppHandle,
+    shortcut: &str,
+    user_initiated: bool,
+) -> CoreResult<()> {
+    platform::register_unlock_hotkey(app, shortcut, user_initiated)
+}
+
+/// Registers the global shortcut using `tauri-plugin-global-shortcut` (Windows & Linux X11).
+pub(crate) fn register_plugin_unlock_hotkey(app: &AppHandle, shortcut: &str) -> CoreResult<()> {
     let shortcut_trimmed = shortcut.trim();
     let mgr = app.global_shortcut();
     let _ = mgr.unregister_all();

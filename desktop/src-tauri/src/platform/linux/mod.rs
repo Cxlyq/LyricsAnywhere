@@ -1,8 +1,11 @@
 //! Linux desktop platform adapter (XDG storage paths, D-Bus MPRIS2 media monitor,
-//! Secret Service credential store, click-through hook, and upcoming Wayland portal integrations).
+//! Secret Service credential store, GTK3/Wayland click-through overlay, and XDG Desktop Portal
+//! `GlobalShortcuts`).
 
 pub mod credential_store;
 pub mod mpris;
+pub mod overlay;
+pub mod portal_shortcuts;
 
 use std::env;
 use std::path::PathBuf;
@@ -10,9 +13,10 @@ use std::sync::Arc;
 
 use lyrics_core::LyricsEngine;
 use lyrics_types::{CoreError, CoreResult, ErrorCode, StoragePaths};
-use tauri::WebviewWindow;
+use tauri::{AppHandle, WebviewWindow};
 
 use super::{DesktopCapabilities, IgnoredAppsProvider};
+use overlay::LinuxSessionKind;
 
 /// Resolves Linux XDG Base Directory paths per `docs/PRD-and-standards.md` §2.3.
 pub fn resolve_storage_paths() -> CoreResult<StoragePaths> {
@@ -46,26 +50,44 @@ pub fn resolve_storage_paths() -> CoreResult<StoragePaths> {
 
 /// Returns capability flags for Linux desktop sessions (X11 / Wayland).
 pub fn capabilities() -> DesktopCapabilities {
-    let is_wayland = env::var("XDG_SESSION_TYPE")
-        .map(|v| v.eq_ignore_ascii_case("wayland"))
-        .unwrap_or(false);
+    let session = overlay::current_session_kind();
+    let supports_global_hotkeys = if !session.is_wayland() {
+        true
+    } else {
+        portal_shortcuts::is_portal_shortcuts_active()
+            || matches!(
+                session,
+                LinuxSessionKind::WaylandGnome
+                    | LinuxSessionKind::WaylandKde
+                    | LinuxSessionKind::WaylandWlroots
+            )
+    };
 
     DesktopCapabilities {
         platform: "linux".to_string(),
-        supports_click_through: !is_wayland,
-        supports_global_hotkeys: !is_wayland,
+        supports_click_through: true,
+        supports_global_hotkeys,
         supports_system_tray: true,
     }
 }
 
-/// Applies pointer click-through when supported by the active Linux compositor.
+/// Applies pointer click-through via persistent GTK3 widget + GDK input regions (X11 & Wayland).
 pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreResult<()> {
-    window.set_ignore_cursor_events(locked).map_err(|err| {
-        CoreError::new(
-            ErrorCode::InternalError,
-            format!("Failed to update Linux overlay click-through state: {err}"),
-        )
-    })
+    overlay::set_overlay_click_through(window, locked)
+}
+
+/// Registers the global overlay lock/unlock shortcut using XDG Desktop Portal `GlobalShortcuts`
+/// on Wayland sessions, or `tauri-plugin-global-shortcut` on X11 sessions.
+pub fn register_unlock_hotkey(
+    app: &AppHandle,
+    shortcut: &str,
+    user_initiated: bool,
+) -> CoreResult<()> {
+    if overlay::current_session_kind().is_wayland() {
+        portal_shortcuts::register_unlock_hotkey(app, shortcut, user_initiated)
+    } else {
+        crate::tray::register_plugin_unlock_hotkey(app, shortcut)
+    }
 }
 
 /// Starts the Linux D-Bus MPRIS2 media session monitor in the background.
