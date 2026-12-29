@@ -334,7 +334,7 @@ pub fn update_ui_settings(
 
     state.save_ui_settings(settings.clone())?;
     if next_hotkey != prev_hotkey {
-        let _ = tray::register_unlock_hotkey(&app, &next_hotkey);
+        let _ = tray::register_unlock_hotkey(&app, &next_hotkey, true);
     }
     if next_locale != prev_locale {
         tray::update_tray_language(&app, &next_locale);

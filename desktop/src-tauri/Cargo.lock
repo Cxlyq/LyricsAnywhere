@@ -2229,6 +2229,7 @@ name = "lyrics-anywhere-desktop"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "gtk",
  "keyring",
  "lyrics-core",
  "lyrics-types",

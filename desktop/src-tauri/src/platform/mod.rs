@@ -15,7 +15,7 @@ use lyrics_core::LyricsEngine;
 use lyrics_types::{CoreResult, StoragePaths};
 use serde::{Deserialize, Serialize};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
-use tauri::WebviewWindow;
+use tauri::{AppHandle, WebviewWindow};
 
 /// Returns currently available OS physical RAM in bytes for memory-aware dictionary auto-loading.
 pub fn available_memory_bytes() -> Option<u64> {
@@ -98,6 +98,30 @@ pub fn set_overlay_click_through(window: &WebviewWindow, locked: bool) -> CoreRe
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (window, locked);
+        Ok(())
+    }
+}
+
+/// Registers or updates the global overlay lock/unlock shortcut via the active OS backend
+/// (XDG Desktop Portal `GlobalShortcuts` on Linux Wayland; `tauri-plugin-global-shortcut`
+/// on Windows and Linux X11).
+pub fn register_unlock_hotkey(
+    app: &AppHandle,
+    shortcut: &str,
+    user_initiated: bool,
+) -> CoreResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = user_initiated;
+        crate::tray::register_plugin_unlock_hotkey(app, shortcut)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::register_unlock_hotkey(app, shortcut, user_initiated)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (app, shortcut, user_initiated);
         Ok(())
     }
 }

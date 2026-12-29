@@ -84,7 +84,8 @@
 - [x] Windows 11：WinRT GSMTC 媒体监听 + 透明置顶鼠标穿透悬浮窗 + 系统托盘与全局快捷键 + 凭据管理器（`feat/desktop-win11-gsmtc-overlay`）
 - [x] Linux（L0/L1）：Ubuntu 26.04 LTS 开发环境与基线启动验收 + D-Bus MPRIS2 媒体监听（纯 Rust `zbus`、多播放器优先级、Spotify Snap 广告/类型兼容与切歌脏进度保护，`feat/desktop-linux-mpris`）
 - [x] Linux（L2）：Linux Secret Service 凭据安全存储（`platform/linux/credential_store.rs`，基于 `keyring` `sync-secret-service` + `crypto-rust`，`feat/desktop-linux-secrets`）
-- [ ] Linux（L3）：悬浮窗鼠标穿透（GTK3/Wayland 输入区域修复）、XDG Desktop Portal `GlobalShortcuts`、GNOME Wayland 方案 A 完善与方案 B 配套 GNOME Shell 扩展
+- [x] Linux（L3-A）：悬浮窗鼠标穿透修复（GTK3 `GtkWidget` + 子 WebView 持久化空 `cairo::Region` 并在重新显示时复涂）+ XDG Desktop Portal `GlobalShortcuts`（`Registry.Register` + `ListShortcuts`/`BindShortcuts`/`Activated`，`feat/desktop-linux-overlay`）
+- [ ] Linux（L3-B）：配套极简 GNOME Shell 扩展（自动为 GNOME Wayland 悬浮窗赋予始终置顶与坐标定位）
 - [ ] Linux（L4）：Ubuntu 端到端实机联调与 `.deb` / `.AppImage` 打包配置（`tauri.linux.conf.json`）
 - [x] 前端设置页（代理、API Key 钥匙串存储、资源包下载/加载/卸载管理、存储统计与一键清缓存）
 - [x] 单句歌词 AI 精讲侧边卡片 UI
@@ -130,3 +131,4 @@
 | 2026-12-29 | 第二阶段（同步歌词修复） | 修复 `LrclibProvider::fetch_best` 在 `/api/get` 精确命中纯文本记录时提前短路、跳过 `/api/search` 同步歌词打分优选的缺陷，补充双场景回归单测，并在主窗口显示「同步歌词 / 纯文本」状态徽章、悬浮窗新增纯文本无时间轴明确提示（`fix/core-desktop-prefer-synced-lyrics`）。 | 继续 Windows 11 实机听歌验证，随后推进 Linux MPRIS2 适配或第三阶段 Android 客户端。 |
 | 2026-12-29 | 第二阶段（Linux L0/L1） | 完成 Ubuntu 26.04.1 LTS（GNOME Wayland）开发环境验收与基线启动实测（顶栏托盘与透明渲染正常，记录 Wayland 鼠标穿透问题待 L3 修复）；在 `feat/desktop-linux-mpris` 实现纯 Rust `zbus` D-Bus MPRIS2 媒体监听（`platform/linux/mpris.rs`），支持多播放器优先级、`ignored_media_apps` 过滤、Spotify 广告过滤、`u64`/`i64` `mpris:length` 兼容、漂移感知对账与切歌 `DirtyPositionGuard`，13 项桌面 Rust 单测及 `fmt`/`clippy -D warnings` 全绿通过。 | 实机验证 Spotify Snap 歌词联动，随后切出 `feat/desktop-linux-secrets` 进入 L2（Linux Secret Service 密钥库）。 |
 | 2026-12-29 | 第二阶段（Linux L2） | 在 `feat/desktop-linux-secrets` 实现 Linux Secret Service（`org.freedesktop.secrets`）凭据安全存储（`platform/linux/credential_store.rs`，基于 `keyring` `sync-secret-service` + `crypto-rust`，原生支持 GNOME Keyring 与 KWallet 并优雅处理锁库/无守护进程报错），补全无头 CI 确定性单测及跨平台 `config_store` 防明文落盘与回填单测（18 项单测全绿 + 本机 GNOME Keyring 真机闭环测试）。 | 切出 `feat/desktop-linux-overlay` 进入 L3（GTK3/Wayland 鼠标穿透修复、XDG Desktop Portal `GlobalShortcuts`、GNOME Wayland 方案 A 完善与方案 B 配套扩展）。 |
+| 2026-12-29 | 第二阶段（Linux L3-A） | 在 `feat/desktop-linux-overlay` 完成 Linux 方案 A 悬浮窗与 Wayland 全局快捷键：通过 `GtkWidget` 与子 WebView 递归持久化空 `cairo::Region` 修复 Wayland/GTK3 鼠标穿透（`platform/linux/overlay.rs`，重显时自动复涂）；以纯 Rust `zbus` 接入 XDG Desktop Portal `GlobalShortcuts`（`platform/linux/portal_shortcuts.rs`，支持 `Registry.Register`、`ListShortcuts` 免重复弹窗复用、`BindShortcuts`/`Activated` 与 XKB 触发器转换）；完成 `tray.rs` 与 `platform/mod.rs` 按会话分流，23 项 CI 单测全绿。 | 在 Ubuntu 26.04 GNOME Wayland 实机验证鼠标穿透与 `Ctrl+Alt+L` 全局快捷键，确认后合入 `main` 并推进 L3-B（配套 GNOME Shell 扩展）与 L4 打包。 |
