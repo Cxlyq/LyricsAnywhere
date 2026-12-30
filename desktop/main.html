@@ -10,6 +10,10 @@
         if (saved === "light" || saved === "dark") {
           document.querySelector('meta[name="color-scheme"]').content = saved;
         }
+        var savedAccent = localStorage.getItem("accent-color");
+        if (savedAccent) {
+          document.documentElement.dataset.accent = savedAccent;
+        }
       } catch (_e) {}
     </script>
     <title>LyricsAnywhere</title>

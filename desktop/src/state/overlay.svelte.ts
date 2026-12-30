@@ -5,6 +5,7 @@
 import { i18n } from "../i18n/index.svelte";
 import {
   DEFAULT_UI_SETTINGS,
+  type AccentColor,
   type DesktopBootstrapState,
   type DesktopCapabilities,
   type DesktopEvent,
@@ -12,6 +13,35 @@ import {
   type OverlayWindowState,
   type ThemeMode,
 } from "../types/desktop";
+
+const VALID_ACCENTS: ReadonlySet<string> = new Set<AccentColor>([
+  "indigo",
+  "sky",
+  "emerald",
+  "teal",
+  "rose",
+  "amber",
+  "graphite",
+]);
+
+/**
+ * Applies the selected accent color preset to `<html>` (`data-accent`) across both
+ * Main and Overlay windows and mirrors it to `localStorage` for zero-FOUC startup.
+ */
+export function applyAccentColor(accent: AccentColor | string | undefined): void {
+  if (typeof document === "undefined") return;
+  const normalized: AccentColor =
+    accent && VALID_ACCENTS.has(accent) ? (accent as AccentColor) : "indigo";
+  document.documentElement.dataset.accent = normalized;
+
+  if (!document.documentElement.classList.contains("overlay-root")) {
+    try {
+      localStorage.setItem("accent-color", normalized);
+    } catch {
+      // Ignore storage access restrictions.
+    }
+  }
+}
 
 /**
  * Applies a theme preference (`"system"` | `"light"` | `"dark"`) to `<meta name="color-scheme">`
@@ -67,6 +97,7 @@ class OverlayStore {
     this.customOverlayCss = state.customOverlayCss ?? null;
     i18n.setPreference(this.uiSettings.uiLocale);
     applyThemeMode(this.uiSettings.themeMode);
+    applyAccentColor(this.uiSettings.accentColor);
   }
 
   handleDesktopEvent(evt: DesktopEvent): void {
@@ -76,6 +107,7 @@ class OverlayStore {
       this.uiSettings = { ...evt.payload };
       i18n.setPreference(this.uiSettings.uiLocale);
       applyThemeMode(this.uiSettings.themeMode);
+      applyAccentColor(this.uiSettings.accentColor);
     } else if (evt.event === "customOverlayCssChanged") {
       this.customOverlayCss = evt.payload ?? null;
     }

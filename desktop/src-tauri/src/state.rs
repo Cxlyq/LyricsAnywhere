@@ -84,6 +84,12 @@ pub struct DesktopUiSettings {
     /// Preferred color theme (`"system"`, `"light"`, or `"dark"`).
     #[serde(default = "default_theme_mode")]
     pub theme_mode: String,
+    /// Preferred accent palette (`"indigo"`, `"sky"`, `"emerald"`, `"teal"`, `"rose"`, `"amber"`, or `"graphite"`).
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
+    /// Whether the main window navigation sidebar is collapsed to icon-rail mode.
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
     /// Media session source app identifiers to ignore.
     #[serde(default)]
     pub ignored_media_apps: Vec<String>,
@@ -99,6 +105,10 @@ fn default_ui_locale() -> String {
 
 fn default_theme_mode() -> String {
     "system".to_string()
+}
+
+fn default_accent_color() -> String {
+    "indigo".to_string()
 }
 
 impl Default for DesktopUiSettings {
@@ -122,6 +132,8 @@ impl Default for DesktopUiSettings {
             close_behavior: default_close_behavior(),
             ui_locale: default_ui_locale(),
             theme_mode: default_theme_mode(),
+            accent_color: default_accent_color(),
+            sidebar_collapsed: false,
             ignored_media_apps: Vec::new(),
         }
     }
@@ -666,6 +678,8 @@ mod tests {
         assert_eq!(decoded.close_behavior, "hideToTray");
         assert_eq!(decoded.ui_locale, "system");
         assert_eq!(decoded.theme_mode, "system");
+        assert_eq!(decoded.accent_color, "indigo");
+        assert!(!decoded.sidebar_collapsed);
     }
 
     #[test]

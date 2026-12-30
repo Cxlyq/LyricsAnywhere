@@ -28,7 +28,10 @@
   let parseError = $state<string | null>(null);
   let isSaving = $state(false);
   let isDragging = $state(false);
+  let dragOffset = $state({ x: 0, y: 0 });
+  let isDraggingDialog = $state(false);
 
+  let dragStart = { x: 0, y: 0, ox: 0, oy: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 };
   let previewSeq = 0;
 
   function formatTimestamp(ms: number): string {
@@ -64,6 +67,8 @@
       parseError = null;
       isSaving = false;
       isDragging = false;
+      dragOffset = { x: 0, y: 0 };
+      isDraggingDialog = false;
       el.showModal();
     } else if (!open && el.open) {
       el.close();
@@ -87,10 +92,10 @@
     };
 
     const handlePointerDown = (e: PointerEvent) => {
-      pressedOutside = isOutside(e);
+      pressedOutside = !isDraggingDialog && isOutside(e);
     };
     const handlePointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e) && el.open) {
+      if (pressedOutside && !isDraggingDialog && isOutside(e) && el.open) {
         el.close();
       }
       pressedOutside = false;
@@ -203,6 +208,54 @@
     }
   }
 
+  function handleDragStart(event: PointerEvent): void {
+    if (event.button !== 0 || !dialogEl) return;
+    if ((event.target as HTMLElement).closest("button")) return;
+
+    const rect = dialogEl.getBoundingClientRect();
+    const baseLeft = rect.left - dragOffset.x;
+    const baseTop = rect.top - dragOffset.y;
+    const margin = 16;
+
+    dragStart = {
+      x: event.clientX,
+      y: event.clientY,
+      ox: dragOffset.x,
+      oy: dragOffset.y,
+      minX: margin - baseLeft,
+      maxX: window.innerWidth - margin - rect.width - baseLeft,
+      minY: margin - baseTop,
+      maxY: window.innerHeight - 64 - baseTop,
+    };
+    isDraggingDialog = true;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  }
+
+  function handleDragMove(event: PointerEvent): void {
+    if (!isDraggingDialog) return;
+    const nextX = dragStart.ox + (event.clientX - dragStart.x);
+    const nextY = dragStart.oy + (event.clientY - dragStart.y);
+    dragOffset = {
+      x: Math.min(Math.max(nextX, Math.min(dragStart.minX, dragStart.maxX)), Math.max(dragStart.minX, dragStart.maxX)),
+      y: Math.min(Math.max(nextY, Math.min(dragStart.minY, dragStart.maxY)), Math.max(dragStart.minY, dragStart.maxY)),
+    };
+  }
+
+  function handleDragEnd(event: PointerEvent): void {
+    if (!isDraggingDialog) return;
+    isDraggingDialog = false;
+    try {
+      (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore if capture was already released.
+    }
+  }
+
+  function handleHeaderDblClick(event: MouseEvent): void {
+    if ((event.target as HTMLElement).closest("button")) return;
+    dragOffset = { x: 0, y: 0 };
+  }
+
   function handleNativeClose(): void {
     if (dialogEl) {
       dialogEl.returnValue = "";
@@ -215,14 +268,24 @@
   bind:this={dialogEl}
   class="import-dialog"
   aria-labelledby="import-lyrics-title"
+  style:transform={dragOffset.x !== 0 || dragOffset.y !== 0
+    ? `translate(${dragOffset.x}px, ${dragOffset.y}px)`
+    : undefined}
   onclose={handleNativeClose}
   {...({ closedby: "any" } as Record<string, string>)}
 >
   <form class="import-form" onsubmit={handleSubmit}>
-    <header class="dialog-head">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <header
+      class={["dialog-head", "draggable-head", { dragging: isDraggingDialog }]}
+      onpointerdown={handleDragStart}
+      onpointermove={handleDragMove}
+      onpointerup={handleDragEnd}
+      onpointercancel={handleDragEnd}
+      ondblclick={handleHeaderDblClick}
+    >
       <div class="dialog-title-group">
         <h1 id="import-lyrics-title">{i18n.t("importModal.title")}</h1>
-        <p class="dialog-subtitle">{i18n.t("importModal.subtitle")}</p>
       </div>
       <button
         type="button"
@@ -370,6 +433,7 @@
 
 <style>
   .import-dialog {
+    margin: auto;
     padding: 0;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg, 16px);
@@ -407,32 +471,36 @@
 
   .dialog-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-3) var(--space-5);
     border-bottom: 1px solid var(--border-hairline);
+    background: var(--surface-subtle);
+  }
+
+  .draggable-head {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .draggable-head.dragging {
+    cursor: grabbing;
   }
 
   .dialog-title-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
   }
 
   .dialog-title-group h1 {
     margin: 0;
-    font-size: 1.05rem;
+    font-size: 1rem;
     font-weight: 700;
     color: var(--text-primary);
-  }
-
-  .dialog-subtitle {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-    line-height: 1.4;
   }
 
   .dialog-close-btn {
@@ -691,7 +759,7 @@
   .btn-primary {
     border: 1px solid transparent;
     background: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg, #ffffff);
   }
 
   .btn-primary:disabled {
