@@ -185,6 +185,37 @@ export const en = {
   "network.storedInKeychain": "Stored in Keychain",
   "network.saveTranslator": "Save Translator",
 
+  "network.lyricsSourcesTitle": "Lyrics Sources & Priority",
+  "network.lyricsSourcesDesc":
+    "Sources are queried from top to bottom (#1 first) whenever a track has no manual lyrics. Add custom HTTP adapters following docs/lyrics-provider-spec.md.",
+  "network.lyricsSourcesAddBtn": "Add Custom Source",
+  "network.lyricsSourcesSaveBtn": "Save Sources & Order",
+  "network.lyricsSourcesBuiltIn": "Built-in",
+  "network.lyricsSourcesCustom": "Custom HTTP",
+  "network.lyricsSourcesMoveUp": "Move up",
+  "network.lyricsSourcesMoveDown": "Move down",
+  "network.lyricsSourcesEdit": "Edit",
+  "network.lyricsSourcesTest": "Test",
+  "network.lyricsSourcesFormAddTitle": "New Custom Lyrics Source",
+  "network.lyricsSourcesFormEditTitle": "Edit Custom Lyrics Source",
+  "network.lyricsSourcesName": "Display Name",
+  "network.lyricsSourcesNamePlaceholder": "e.g. My Local Lyrics Adapter",
+  "network.lyricsSourcesBaseUrl": "Base URL (HTTP Protocol v1)",
+  "network.lyricsSourcesBaseUrlPlaceholder": "http://127.0.0.1:8787",
+  "network.lyricsSourcesAuthHeader": "Custom Auth Header (Optional)",
+  "network.lyricsSourcesAuthHeaderPlaceholder": "Leave blank for Authorization: Bearer",
+  "network.lyricsSourcesApiKey": "API Key (Optional)",
+  "network.lyricsSourcesSupportsSearch":
+    "Supports manual search (/v1/search & /v1/lyrics/{id})",
+  "network.lyricsSourcesConfirmBtn": "Apply to List",
+  "network.lyricsSourcesTesting": "Probing lyrics source...",
+  "network.lyricsSourcesTestMatched":
+    "OK ({ms} ms) · {count} lines ({mode}) · {sample}",
+  "network.lyricsSourcesTestNoMatch":
+    "Reachable ({ms} ms) · Protocol OK (no match for probe track)",
+  "network.lyricsSourcesTestFailed": "Test failed: {error}",
+  "network.lyricsSourcesInvalidForm": "Display name and valid http(s) Base URL are required.",
+
   // Assets & Storage tab
   "assets.autoTitle": "Automatic Dictionary Management",
   "assets.autoDesc":
@@ -245,6 +276,8 @@ export const en = {
   "banner.llmSaved":
     "LLM profile saved (API key stored in OS Credential Manager).",
   "banner.translatorSaved": "Translation provider saved.",
+  "banner.lyricsProvidersSaved": "Lyrics sources and priority order saved.",
+  "banner.lyricsProvidersSaveFailed": "Failed to save lyrics sources: {error}",
   "banner.cacheCleared": "Cleared {scope} cache.",
   "banner.actionCompleted": "{action} completed.",
   "banner.actionFailed": "{action} failed: {error}",

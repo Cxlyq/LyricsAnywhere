@@ -470,6 +470,7 @@ mod tests {
             active_translator: None,
             llm_profiles: Vec::new(),
             default_llm_profile_id: None,
+            lyrics_providers: lyrics_types::default_lyrics_providers(),
         };
         let engine =
             crate::LyricsEngine::new(config, Arc::new(RecordingListener::new())).expect("engine");

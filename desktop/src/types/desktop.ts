@@ -8,6 +8,7 @@ import type {
   AnnotatorConfig,
   LlmKind,
   LyricDocument,
+  LyricsProviderKind,
   NetConfig,
   SyncSnapshot,
   TrackIdentity,
@@ -92,6 +93,19 @@ export type TranslatorView =
       hasApiKey: boolean;
     };
 
+export interface LyricsProviderView {
+  id: string;
+  displayName: string;
+  kind: LyricsProviderKind;
+  enabled: boolean;
+  priority: number;
+  baseUrl?: string;
+  authHeaderName?: string;
+  hasApiKey: boolean;
+  apiKeyMasked?: string;
+  supportsSearch: boolean;
+}
+
 export interface CoreSettingsView {
   network: NetConfig;
   annotator: AnnotatorConfig;
@@ -99,6 +113,7 @@ export interface CoreSettingsView {
   defaultLlmProfileId?: string;
   llmProfiles: LlmProfileView[];
   activeTranslator?: TranslatorView;
+  lyricsProviders: LyricsProviderView[];
 }
 
 export interface DesktopBootstrapState {

@@ -12,6 +12,7 @@ import type {
   LlmConnectivityResult,
   LyricDocument,
   LyricsPreviewResult,
+  LyricsProviderTestResult,
   LyricsSearchCandidate,
   ManualLyricsSummary,
   StorageStats,
@@ -94,6 +95,10 @@ export function createTauriBridge(): DesktopBridge {
       invoke<void>("update_annotator_config", { annotatorConfig }),
     saveLlmProfiles: (profiles, defaultProfileId) =>
       invoke<void>("save_llm_profiles", { profiles, defaultProfileId }),
+    saveLyricsProviders: (providers) =>
+      invoke<void>("save_lyrics_providers", { providers }),
+    testLyricsProvider: (provider) =>
+      invoke<LyricsProviderTestResult>("test_lyrics_provider", { provider }),
     saveActiveTranslator: (translator, targetLang) =>
       invoke<void>("save_active_translator", { translator, targetLang }),
 

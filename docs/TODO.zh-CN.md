@@ -108,20 +108,20 @@
   - [x] 实时防抖解析预览（同步徽章、总行数、格式化示例时间戳），为手动歌词曲目展示 **手动导入** 徽章与一键**恢复自动**按钮
   - [x] 在「词典与存储」页新增**已导入的自定义歌词**管理列表，并补齐中/日/英三语词条与零警告校验
 
-### P2 · 第三方自定义歌词源接入、优先级排序与数据适配标准（难度：★★☆☆☆ · 预计 2–3 天）
-*已有底座：`core/lyrics-core/src/lyrics/` 已抽象 `LyricProvider` Trait（含 `id`、`priority`、`fetch_best`、`search`、`fetch_by_candidate_id`）及按优先级排序的 L0→L1→L2 瀑布流。*
-- [ ] **第三方歌词供应协议标准文档（`docs/lyrics-provider-spec(.zh-CN).md`）**：
-  - [ ] 冻结开放的 **LyricsAnywhere 自定义歌词 HTTP 协议 v1**：明确请求参数/JSON 字段（`title`、`artist`、`album`、`durationMs`、`keyword`）、标准响应结构（`syncedLyrics`、`plainLyrics`、`candidates[]`、`candidateId`、`languageHint`、可选 `embeddedTranslation`）、HTTP 状态码语义（`200` / `404` / `401` / `429`）与超时/报错规范
-  - [ ] 提供极简可运行的本地适配器参考模板（如轻量 Node.js / Python HTTP 桥接脚本），方便用户将非标第三方歌词源在本地转换规范化后再喂给本软件
-- [ ] **配置契约与密钥隔离（`core/lyrics-types` 与 `desktop/src-tauri/src/config_store.rs`）**：
-  - [ ] 在 `CoreConfig` 中向前兼容（`#[serde(default)]`）新增 `LyricsProviderConfig`（内置 `lrclib` 启停与优先级 + 多条 `CustomHttp` 配置：`id`、`displayName`、`enabled`、`priority`、`baseUrl`、可选 `authHeaderName`、`apiKey`、`supportsSearch`）
-  - [ ] 自定义歌词源的 `apiKey` 从 `core-settings.json` 剥离并统一托管至操作系统安全钥匙串（Windows 凭据管理器 / Linux Secret Service），补充序列化与回填单测
-- [ ] **Core 适配器实现（`core/lyrics-core/src/lyrics/`）**：
-  - [ ] 实现 `CustomHttpLyricProvider`，统一经由 `NetClient` 发请求（自动继承全局代理、重试与 `CancellationToken`），严格校验返回 JSON 结构并在格式不合法时返回可读 `CoreError.detail`
-  - [ ] 新增 `LyricsEngine::update_lyrics_providers(...)`（运行时热更新瀑布流顺序无需重启）与 `LyricsEngine::test_lyrics_provider(...)`（发送探测请求校验连通性与数据结构合规性）
-  - [ ] 补充本地 Mock TCP 单测：验证多源优先级回退（如自定义源 P1 404/故障 → LRCLIB P2 → 自定义源 P3）、禁用源跳过与非法结构拦截
-- [ ] **桌面端配置 UI（`MainApp.svelte` → `代理与 AI 服务`）**：
-  - [ ] 新增**歌词供应源管理**卡片：支持增删改查自定义 HTTP 歌词源、开关内置 LRCLIB / 第三方源、上移/下移或拖拽调整优先级顺序，并提供**测试歌词源**一键探活
+### P2 · 第三方自定义歌词源接入、优先级排序与数据适配标准（已完成 — P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）
+*已在 `feat/core-desktop-custom-lyrics-providers` 完成。*
+- [x] **第三方歌词供应协议标准文档（`docs/lyrics-provider-spec(.zh-CN).md`）**：
+  - [x] 冻结开放的 **LyricsAnywhere 自定义歌词 HTTP 协议 v1**（`/v1/match`、`/v1/search`、`/v1/lyrics/{candidateId}`、鉴权头、状态码语义与严格 JSON 校验规范）
+  - [x] 提供零第三方依赖的 Python 3 本地适配器参考脚本模板，方便用户将非标上游接口本地转换后喂给软件
+- [x] **配置契约与密钥隔离（`core/lyrics-types` 与 `desktop/src-tauri/src/config_store.rs`）**：
+  - [x] 在 `CoreConfig.lyrics_providers` 中向前兼容新增 `LyricsProviderKind`、`LyricsProviderConfig`、`LyricsProviderTestResult`（`#[serde(default = "default_lyrics_providers")]`）
+  - [x] 自定义歌词源 `apiKey` 从 `core-settings.json` 剥离并统一存入操作系统安全钥匙串（`lyrics-provider:{id}`），补充防明文落盘与回填单测
+- [x] **Core 适配器实现（`core/lyrics-core/src/lyrics/`）**：
+  - [x] 实现经由 `NetClient` 的 `CustomHttpLyricProvider`（继承全局代理、重试、取消与鉴权头，严格校验 JSON 格式）并支持配置内置 `LrclibProvider` 优先级
+  - [x] 新增 `LyricsEngine::update_lyrics_providers(...)`（运行时原子热更新瀑布流顺序）与 `LyricsEngine::test_lyrics_provider(...)`（连通性与协议合规探活）
+  - [x] 补充单元测试验证多源优先级回退（`404` 顺延）、禁用源跳过、搜词与选词及非法 JSON 报错
+- [x] **桌面端配置 UI（`MainApp.svelte` → `代理与 AI 服务`）**：
+  - [x] 新增**歌词供应源与优先级**卡片：支持增删改查自定义 HTTP 歌词源、启停开关、上移/下移优先级排序与一键**测试**探测（中/日/英三语）
 
 ### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（难度：★★★☆☆ · 预计 3–5 天）
 *已有底座：`ja_annotator` 已内置 `AnnotationSource::UserEdited` 与三层守恒合并逻辑（`UserEdited > LlmRefined > Offline`）；`userdata.db` 当前为 schema v1（仅含 `track_preferences` 与 `manual_lyrics`）。*
@@ -219,3 +219,4 @@
 | 2026-12-29 | 第二阶段（NSIS 语言透传） | 在 `fix/desktop-win11-installer-locale-bridge` 新增 NSIS `NSIS_HOOK_POSTINSTALL` 钩子（`packaging/windows/installer-hooks.nsh`）与 `AppState::new` 一次性语言交接消费逻辑，使 Windows 安装向导中所选语言（`en`/`zh-CN`/`ja`）在首次启动时同步应用到主界面与系统托盘；补齐单元测试并重新打包 `LyricsAnywhere_0.2.0_x64-setup.exe`。 | 复测安装包选择 English 启动效果，确认后打标签 `v0.2.0` 发布双平台正式版。 |
 | 2026-12-30 | 第二阶段半（路线图规划） | 拉取 Windows 11 + Linux 双平台正式版 `v0.2.0`（`0bd7889`），将双语 `README(.zh-CN).md` 焕新为带 Emoji 的生动排版并新增面向普通用户的「后续规划（Roadmap / TODO）」板块，同时在 `docs/TODO(.zh-CN).md` 中按实现难易程度与开发周期由易到难拆分 P1 自定义歌词导入 UI、P2 第三方歌词源接入与协议规范、P3 右键人工校正（`userdata.db` v2）、P4 中日英多语言扩展及第三阶段 Android 16+ 开发者详细待办清单（`docs/roadmap-and-readme-update`）。 | 建议优先切出 `feat/desktop-manual-lyrics-import-ui` 落地 P1 自定义歌词导入界面，或启动 P2 `feat/core-desktop-custom-lyrics-providers`。 |
 | 2026-12-30 | 第二阶段半（P1） | 在 `feat/desktop-manual-lyrics-import-ui` 完成 P1 用户自定义歌词导入全链路：`userdata.db` 幂等升级 v2（保存歌名/歌手元数据）、新增 `ManualLyricsSummary` 与 `LyricsPreviewResult`（含 `[ti]`/`[ar]` 提取）、贯通 `preview_manual_lyrics` / `list_manual_lyrics` / `delete_manual_lyrics`（含离线预导入不抢占当前播放保护）、新增原生 `<dialog>` 弹窗 `ManualLyricsImportModal.svelte`（选文件/拖放/粘贴/实时解析预览）+ 手动徽章/恢复自动按钮 + 「词典与存储」已导入列表（中/日/英三语），并补齐双语 `README(.zh-CN).md` 中 `rustup` 与 Conda 从源码构建的详细步骤。 | 实机验收 P1 导入/恢复/管理交互后合入 `main`，随后切出 P2 分支（P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）。 |
+| 2026-12-30 | 第二阶段半（P2） | 在 `feat/core-desktop-custom-lyrics-providers` 完成 P2 第三方歌词源接入与优先级排序全链路：发布双语开放协议规范 `docs/lyrics-provider-spec(.zh-CN).md`（HTTP 协议 v1 + 零依赖 Python 3 本地适配模板）、在 `CoreConfig` 新增 `LyricsProviderConfig` / `LyricsProviderTestResult`、实现经由 `NetClient` 的 `CustomHttpLyricProvider` 与可排序 `LrclibProvider` 及热更新/探活接口、补齐操作系统钥匙串密钥隔离（`lyrics-provider:{id}`）与掩码视图 `LyricsProviderView`，并在「代理与 AI 服务」页新增**歌词供应源与优先级**卡片（支持增删改查、上下调整优先级、启停开关与一键测试，中/日/英三语）。 | 在 `tauri dev` 实测自定义歌词源排序与探活（可配合 Python 参考适配器），确认后合入 `main` 并启动 P3（右键人工校正）。 |

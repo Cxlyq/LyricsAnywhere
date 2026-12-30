@@ -148,3 +148,83 @@ pub struct LyricsPreviewResult {
     /// First few parsed lyric lines for visual verification before saving.
     pub sample_lines: Vec<LyricLine>,
 }
+
+/// Kind of remote lyrics provider in the L1/L2 resolution waterfall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LyricsProviderKind {
+    /// Built-in open-source LRCLIB provider (`https://lrclib.net` or custom mirror).
+    BuiltInLrclib,
+    /// User-configured third-party HTTP provider adhering to `docs/lyrics-provider-spec.md`.
+    CustomHttp,
+}
+
+/// Configuration entry for a single remote lyrics provider (built-in or custom HTTP).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsProviderConfig {
+    /// Unique stable identifier (e.g. `"lrclib"`, `"my-local-adapter"`).
+    pub id: String,
+    /// Human-readable display label shown in settings and candidate lists.
+    pub display_name: String,
+    /// Protocol adapter implementation kind.
+    pub kind: LyricsProviderKind,
+    /// Whether this provider participates in waterfall lookup and manual search.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Dispatch priority in the waterfall (lower numbers are queried first).
+    #[serde(default)]
+    pub priority: u32,
+    /// Base HTTP(S) URL (defaults to `https://lrclib.net` for `BuiltInLrclib`; required for `CustomHttp`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// Optional HTTP header name for `api_key` (defaults to `Authorization: Bearer <key>` when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_header_name: Option<String>,
+    /// Optional provider API key (injected in-memory from OS secure storage; never persisted to JSON).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    /// Whether `/v1/search` and `/v1/lyrics/{candidateId}` are implemented by this provider.
+    #[serde(default = "default_true")]
+    pub supports_search: bool,
+}
+
+impl LyricsProviderConfig {
+    /// Returns the default built-in LRCLIB provider configuration.
+    pub fn default_lrclib() -> Self {
+        Self {
+            id: "lrclib".to_string(),
+            display_name: "LRCLIB (Built-in)".to_string(),
+            kind: LyricsProviderKind::BuiltInLrclib,
+            enabled: true,
+            priority: 0,
+            base_url: Some("https://lrclib.net".to_string()),
+            auth_header_name: None,
+            api_key: None,
+            supports_search: true,
+        }
+    }
+}
+
+/// Connectivity and schema verification result returned by `test_lyrics_provider`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsProviderTestResult {
+    /// Identifier of the tested provider.
+    pub provider_id: String,
+    /// Round-trip latency in milliseconds.
+    pub latency_ms: u64,
+    /// Whether the probe track returned a matching lyrics document (`false` on clean `404`).
+    pub matched: bool,
+    /// Whether the matched document contains synced timestamps.
+    pub is_synced: bool,
+    /// Number of parsed lyric lines (0 when `matched` is `false`).
+    pub line_count: u32,
+    /// First non-empty lyric line preview, if matched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_line: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}

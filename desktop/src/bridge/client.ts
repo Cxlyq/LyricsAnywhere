@@ -14,6 +14,8 @@ import type {
   LlmProfile,
   LyricDocument,
   LyricsPreviewResult,
+  LyricsProviderConfig,
+  LyricsProviderTestResult,
   LyricsSearchCandidate,
   ManualLyricsSummary,
   ManualSearchQuery,
@@ -88,6 +90,10 @@ export interface DesktopBridge {
     profiles: LlmProfile[],
     defaultProfileId?: string,
   ): Promise<void>;
+  saveLyricsProviders(providers: LyricsProviderConfig[]): Promise<void>;
+  testLyricsProvider(
+    provider: LyricsProviderConfig,
+  ): Promise<LyricsProviderTestResult>;
   saveActiveTranslator(
     translator?: TranslatorConfig,
     targetLang?: string,

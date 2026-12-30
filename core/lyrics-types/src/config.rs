@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::{LlmProfile, TranslatorConfig};
 use crate::ja::RomajiStyle;
+use crate::lyrics::LyricsProviderConfig;
 use crate::CONTRACT_SCHEMA_VERSION;
 
 /// Platform-injected directories adhering to OS storage guidelines.
@@ -186,6 +187,14 @@ pub struct CoreConfig {
     /// ID of the default LLM profile used for explanations / LLM batch translation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_llm_profile_id: Option<String>,
+    /// Ordered list of enabled/disabled remote lyrics providers (built-in LRCLIB + custom HTTP).
+    #[serde(default = "default_lyrics_providers")]
+    pub lyrics_providers: Vec<LyricsProviderConfig>,
+}
+
+/// Returns the default remote lyrics provider list containing only built-in LRCLIB.
+pub fn default_lyrics_providers() -> Vec<LyricsProviderConfig> {
+    vec![LyricsProviderConfig::default_lrclib()]
 }
 
 fn default_schema_version() -> u32 {

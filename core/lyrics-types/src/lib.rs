@@ -67,6 +67,7 @@ mod tests {
                 max_tokens: Some(2048),
             }],
             default_llm_profile_id: Some("gemini-flash".to_string()),
+            lyrics_providers: default_lyrics_providers(),
         };
 
         let json = serde_json::to_string(&cfg).expect("serialize CoreConfig");

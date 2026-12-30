@@ -43,22 +43,26 @@ struct LrclibRecord {
 pub struct LrclibProvider {
     net: NetClient,
     base_url: String,
+    priority: u32,
 }
 
 impl LrclibProvider {
     /// Creates an [`LrclibProvider`] targeting the official `https://lrclib.net` endpoint.
     pub fn new(net: NetClient) -> Self {
-        Self {
-            net,
-            base_url: DEFAULT_LRCLIB_BASE_URL.to_string(),
-        }
+        Self::with_config(net, DEFAULT_LRCLIB_BASE_URL, 100)
     }
 
     /// Creates an [`LrclibProvider`] with a custom `base_url` (useful for self-hosted mirrors or tests).
     pub fn with_base_url(net: NetClient, base_url: impl Into<String>) -> Self {
+        Self::with_config(net, base_url, 100)
+    }
+
+    /// Creates an [`LrclibProvider`] with a custom `base_url` and explicit waterfall `priority`.
+    pub fn with_config(net: NetClient, base_url: impl Into<String>, priority: u32) -> Self {
         Self {
             net,
             base_url: base_url.into().trim_end_matches('/').to_string(),
+            priority,
         }
     }
 
@@ -111,7 +115,7 @@ impl LyricProvider for LrclibProvider {
     }
 
     fn priority(&self) -> u32 {
-        100
+        self.priority
     }
 
     async fn fetch_best(

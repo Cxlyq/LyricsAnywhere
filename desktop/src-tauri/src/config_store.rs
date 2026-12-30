@@ -6,8 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lyrics_types::{
-    AnnotatorConfig, CoreConfig, CoreError, CoreResult, ErrorCode, LlmProfile, NetConfig,
-    ProxyConfig, StoragePaths, TranslatorConfig, CONTRACT_SCHEMA_VERSION,
+    default_lyrics_providers, AnnotatorConfig, CoreConfig, CoreError, CoreResult, ErrorCode,
+    LlmProfile, LyricsProviderConfig, NetConfig, ProxyConfig, StoragePaths, TranslatorConfig,
+    CONTRACT_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,8 @@ struct PersistedCoreSettings {
     llm_profiles: Vec<LlmProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     default_llm_profile_id: Option<String>,
+    #[serde(default = "default_lyrics_providers")]
+    lyrics_providers: Vec<LyricsProviderConfig>,
 }
 
 impl Default for PersistedCoreSettings {
@@ -42,6 +45,7 @@ impl Default for PersistedCoreSettings {
             active_translator: None,
             llm_profiles: Vec::new(),
             default_llm_profile_id: None,
+            lyrics_providers: default_lyrics_providers(),
         }
     }
 }
@@ -56,6 +60,10 @@ fn settings_path(data_dir: &Path) -> PathBuf {
 
 fn llm_secret_key(profile_id: &str) -> String {
     format!("llm:{profile_id}")
+}
+
+fn lyrics_provider_secret_key(provider_id: &str) -> String {
+    format!("lyrics-provider:{provider_id}")
 }
 
 fn translator_secret_key(cfg: &TranslatorConfig) -> Option<String> {
@@ -112,6 +120,21 @@ where
         hydrate_translator_secret(translator, &secret_get);
     }
 
+    // Hydrate custom lyrics provider API keys from OS credential store.
+    for provider in &mut persisted.lyrics_providers {
+        if provider
+            .api_key
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+        {
+            if let Ok(Some(secret)) = secret_get(&lyrics_provider_secret_key(&provider.id)) {
+                provider.api_key = Some(secret);
+            }
+        }
+    }
+
     CoreConfig {
         schema_version: CONTRACT_SCHEMA_VERSION,
         storage,
@@ -121,6 +144,7 @@ where
         active_translator: persisted.active_translator,
         llm_profiles: persisted.llm_profiles,
         default_llm_profile_id: persisted.default_llm_profile_id,
+        lyrics_providers: persisted.lyrics_providers,
     }
 }
 
@@ -164,6 +188,16 @@ where
         None => None,
     };
 
+    let mut sanitized_lyrics_providers = Vec::with_capacity(config.lyrics_providers.len());
+    for provider in &config.lyrics_providers {
+        if let Some(key) = provider.api_key.as_deref().filter(|s| !s.trim().is_empty()) {
+            secret_set(&lyrics_provider_secret_key(&provider.id), key)?;
+        }
+        let mut copy = provider.clone();
+        copy.api_key = None;
+        sanitized_lyrics_providers.push(copy);
+    }
+
     let payload = PersistedCoreSettings {
         network: sanitized_network,
         annotator: config.annotator.clone(),
@@ -171,6 +205,7 @@ where
         active_translator: sanitized_translator,
         llm_profiles: sanitized_profiles,
         default_llm_profile_id: config.default_llm_profile_id.clone(),
+        lyrics_providers: sanitized_lyrics_providers,
     };
 
     fs::create_dir_all(data_dir).map_err(|err| {
@@ -211,6 +246,41 @@ pub fn merge_existing_llm_secrets(
                 }
             }
             profile
+        })
+        .collect()
+}
+
+/// Preserves existing stored API keys for custom lyrics providers when the UI omits them.
+pub fn merge_existing_lyrics_provider_secrets(
+    existing: &[LyricsProviderConfig],
+    incoming: Vec<LyricsProviderConfig>,
+) -> Vec<LyricsProviderConfig> {
+    incoming
+        .into_iter()
+        .map(|mut provider| {
+            if provider
+                .api_key
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .is_empty()
+            {
+                if let Some(prev_key) = existing
+                    .iter()
+                    .find(|p| p.id == provider.id)
+                    .and_then(|p| p.api_key.as_deref())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    provider.api_key = Some(prev_key.to_string());
+                } else if let Ok(Some(secret)) =
+                    platform::secret_get(&lyrics_provider_secret_key(&provider.id))
+                {
+                    provider.api_key = Some(secret);
+                } else {
+                    provider.api_key = None;
+                }
+            }
+            provider
         })
         .collect()
 }
@@ -405,6 +475,20 @@ mod tests {
                 max_tokens: Some(2048),
             }],
             default_llm_profile_id: Some("gemini-main".to_string()),
+            lyrics_providers: vec![
+                LyricsProviderConfig::default_lrclib(),
+                LyricsProviderConfig {
+                    id: "custom-adapter".to_string(),
+                    display_name: "My Adapter".to_string(),
+                    kind: lyrics_types::LyricsProviderKind::CustomHttp,
+                    enabled: true,
+                    priority: 1,
+                    base_url: Some("http://127.0.0.1:8787".to_string()),
+                    auth_header_name: Some("X-API-Key".to_string()),
+                    api_key: Some("lyrics-provider-super-secret".to_string()),
+                    supports_search: true,
+                },
+            ],
         };
 
         let vault: Mutex<HashMap<String, String>> = Mutex::new(HashMap::new());
@@ -421,6 +505,7 @@ mod tests {
         assert!(!on_disk.contains("proxy-super-secret"));
         assert!(!on_disk.contains("deepl-super-secret"));
         assert!(!on_disk.contains("gemini-super-secret"));
+        assert!(!on_disk.contains("lyrics-provider-super-secret"));
 
         // Re-hydrating via load_core_config_with must restore all secrets in memory.
         let loaded = load_core_config_with(storage, |k| Ok(vault.lock().unwrap().get(k).cloned()));

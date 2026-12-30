@@ -101,6 +101,29 @@ export interface LyricsPreviewResult {
   sampleLines: LyricLine[];
 }
 
+export type LyricsProviderKind = "builtInLrclib" | "customHttp";
+
+export interface LyricsProviderConfig {
+  id: string;
+  displayName: string;
+  kind: LyricsProviderKind;
+  enabled: boolean;
+  priority: number;
+  baseUrl?: string;
+  authHeaderName?: string;
+  apiKey?: string;
+  supportsSearch: boolean;
+}
+
+export interface LyricsProviderTestResult {
+  providerId: string;
+  latencyMs: number;
+  matched: boolean;
+  isSynced: boolean;
+  lineCount: number;
+  sampleLine?: string;
+}
+
 // ============================================================================
 // 3. Japanese Annotation (`ja.rs`)
 // ============================================================================
