@@ -17,6 +17,8 @@ import {
   type ExplainLineRequest,
   type LineExplanation,
   type LyricDocument,
+  type LyricsPreviewResult,
+  type ManualLyricsSummary,
   type NetConfig,
   type PlaybackStatus,
   type StorageStats,
@@ -359,6 +361,7 @@ export function createMockBridge(): DesktopBridge {
   let activePipelineGen = 0;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let cancelledExplains = new Set<string>();
+  let manualLyricsStore: ManualLyricsSummary[] = [];
 
   function emitCore(event: CoreEvent): void {
     for (const listener of coreListeners) {
@@ -577,23 +580,133 @@ export function createMockBridge(): DesktopBridge {
     },
 
     async importManualLyrics(track, rawLrc) {
+      if (!track.title.trim()) {
+        throw {
+          code: "INVALID_CONFIG",
+          message: "Track title must not be empty",
+          retryable: false,
+        };
+      }
+      const preview = await this.previewManualLyrics(rawLrc);
       const bundle = MOCK_TRACKS[trackIdx];
+      const matchesActive =
+        track.title.trim().toLowerCase() === bundle.track.title.trim().toLowerCase();
+      const fp = matchesActive
+        ? bundle.fingerprint
+        : `mock-manual-${track.title.trim().toLowerCase()}-${track.artist.trim().toLowerCase()}`;
       const lines = rawLrc
         .split(/\r?\n/)
         .map((line) => line.trim())
-        .filter(Boolean)
-        .map((text, index) => ({ index, text }));
+        .filter((line) => line && !/^\[(ti|ar|al|by|offset):/i.test(line))
+        .map((raw, index) => {
+          const match = raw.match(/^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)$/);
+          if (match) {
+            const mins = Number(match[1]);
+            const secs = Number(match[2]);
+            const frac = match[3] ? Number(match[3].padEnd(3, "0").slice(0, 3)) : 0;
+            return { index, startMs: (mins * 60 + secs) * 1000 + frac, text: match[4].trim() };
+          }
+          return { index, text: raw };
+        })
+        .filter((l) => l.text.length > 0);
       const doc: LyricDocument = {
         id: `manual-${Date.now()}`,
-        trackFingerprint: bundle.fingerprint,
+        trackFingerprint: fp,
         sourceProvider: "manual",
-        isSynced: false,
+        isSynced: preview.isSynced,
         lines,
         rawLrc,
-        languageHint: track.title ? "ja" : undefined,
+        languageHint: preview.languageHint,
       };
-      emitCore({ event: "lyricsLoaded", payload: doc });
+      manualLyricsStore = [
+        {
+          trackFingerprint: fp,
+          title: track.title.trim(),
+          artist: track.artist.trim() || undefined,
+          isSynced: doc.isSynced,
+          lineCount: doc.lines.length,
+          updatedAtMs: Date.now(),
+        },
+        ...manualLyricsStore.filter((item) => item.trackFingerprint !== fp),
+      ];
+      if (matchesActive) {
+        emitCore({ event: "lyricsLoaded", payload: doc });
+      }
       return doc;
+    },
+
+    async previewManualLyrics(rawLrc): Promise<LyricsPreviewResult> {
+      const trimmed = rawLrc.trim();
+      if (!trimmed) {
+        throw {
+          code: "LYRICS_PARSE_ERROR",
+          message: "Lyrics content is empty",
+          retryable: false,
+        };
+      }
+      let detectedTitle: string | undefined;
+      let detectedArtist: string | undefined;
+      let isSynced = false;
+      const parsed: { index: number; startMs?: number; text: string }[] = [];
+      for (const rawLine of trimmed.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const ti = line.match(/^\[ti:(.+)\]$/i);
+        if (ti) {
+          detectedTitle ??= ti[1].trim();
+          continue;
+        }
+        const ar = line.match(/^\[ar:(.+)\]$/i);
+        if (ar) {
+          detectedArtist ??= ar[1].trim();
+          continue;
+        }
+        if (/^\[(al|by|offset|length):/i.test(line)) continue;
+        const ts = line.match(/^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)$/);
+        if (ts) {
+          isSynced = true;
+          const mins = Number(ts[1]);
+          const secs = Number(ts[2]);
+          const frac = ts[3] ? Number(ts[3].padEnd(3, "0").slice(0, 3)) : 0;
+          const text = ts[4].trim();
+          if (text) {
+            parsed.push({ index: parsed.length, startMs: (mins * 60 + secs) * 1000 + frac, text });
+          }
+        } else {
+          parsed.push({ index: parsed.length, text: line });
+        }
+      }
+      if (parsed.length === 0) {
+        throw {
+          code: "LYRICS_PARSE_ERROR",
+          message: "No lyric lines found",
+          retryable: false,
+        };
+      }
+      return {
+        isSynced,
+        lineCount: parsed.length,
+        languageHint: /[\u3040-\u30ff]/.test(trimmed) ? "ja" : undefined,
+        detectedTitle,
+        detectedArtist,
+        sampleLines: parsed.slice(0, 5),
+      };
+    },
+
+    async listManualLyrics(): Promise<ManualLyricsSummary[]> {
+      return manualLyricsStore.map((item) => ({ ...item }));
+    },
+
+    async deleteManualLyrics(trackFingerprint: string): Promise<void> {
+      manualLyricsStore = manualLyricsStore.filter(
+        (item) => item.trackFingerprint !== trackFingerprint,
+      );
+      const bundle = MOCK_TRACKS[trackIdx];
+      if (bundle.fingerprint === trackFingerprint) {
+        emitCore({ event: "lyricsLoaded", payload: bundle.lyrics });
+        emitCore({ event: "annotationReady", payload: bundle.offlineAnnotation });
+        emitCore({ event: "translationReady", payload: bundle.translation });
+      }
     },
 
     async explainLine(request: ExplainLineRequest): Promise<LineExplanation> {

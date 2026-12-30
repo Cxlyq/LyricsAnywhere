@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use lyrics_types::{CoreError, CoreResult, ErrorCode, LyricDocument};
+use lyrics_types::{CoreError, CoreResult, ErrorCode, LyricDocument, ManualLyricsSummary};
 use rusqlite::{params, Connection, OptionalExtension};
 
 const USERDATA_DB_FILENAME: &str = "userdata.db";
-const USERDATA_SCHEMA_VERSION: i32 = 1;
+const USERDATA_SCHEMA_VERSION: i32 = 2;
 
 /// Per-track persistent user preferences stored inside `userdata.db`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,8 +59,11 @@ impl UserDataStore {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(map_sqlite_err)?;
 
-        if current_version < USERDATA_SCHEMA_VERSION {
+        if current_version < 1 {
             migrate_v1(&conn)?;
+        }
+        if current_version < USERDATA_SCHEMA_VERSION {
+            migrate_v2(&conn)?;
         }
 
         Ok(Self {
@@ -162,6 +165,16 @@ impl UserDataStore {
 
     /// Persists user-imported manual lyrics (highest priority L0 source).
     pub fn put_manual_lyrics(&self, doc: &LyricDocument) -> CoreResult<()> {
+        self.put_manual_lyrics_with_meta(doc, None, None)
+    }
+
+    /// Persists user-imported manual lyrics along with human-readable title/artist metadata.
+    pub fn put_manual_lyrics_with_meta(
+        &self,
+        doc: &LyricDocument,
+        title: Option<&str>,
+        artist: Option<&str>,
+    ) -> CoreResult<()> {
         let payload = serde_json::to_string(doc).map_err(|err| {
             CoreError::new(
                 ErrorCode::StorageError,
@@ -170,17 +183,66 @@ impl UserDataStore {
             .with_detail(err.to_string())
         })?;
         let now = now_epoch_ms();
+        let clean_title = title.map(str::trim).filter(|s| !s.is_empty());
+        let clean_artist = artist.map(str::trim).filter(|s| !s.is_empty());
         let conn = self.lock_conn()?;
         conn.execute(
-            "INSERT INTO manual_lyrics (track_fingerprint, lyric_doc_json, updated_at_ms)
-             VALUES (?1, ?2, ?3)
+            "INSERT INTO manual_lyrics (track_fingerprint, lyric_doc_json, title, artist, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(track_fingerprint) DO UPDATE SET
                 lyric_doc_json = excluded.lyric_doc_json,
+                title = COALESCE(excluded.title, manual_lyrics.title),
+                artist = COALESCE(excluded.artist, manual_lyrics.artist),
                 updated_at_ms = excluded.updated_at_ms",
-            params![doc.track_fingerprint, payload, now],
+            params![doc.track_fingerprint, payload, clean_title, clean_artist, now],
         )
         .map_err(map_sqlite_err)?;
         Ok(())
+    }
+
+    /// Lists all user-imported manual lyrics stored in `userdata.db`, newest first.
+    pub fn list_manual_lyrics(&self) -> CoreResult<Vec<ManualLyricsSummary>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT track_fingerprint, lyric_doc_json, title, artist, updated_at_ms
+                 FROM manual_lyrics
+                 ORDER BY updated_at_ms DESC",
+            )
+            .map_err(map_sqlite_err)?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                let fp: String = row.get(0)?;
+                let raw_json: String = row.get(1)?;
+                let title: Option<String> = row.get(2)?;
+                let artist: Option<String> = row.get(3)?;
+                let updated_at_ms: i64 = row.get(4)?;
+                Ok((fp, raw_json, title, artist, updated_at_ms))
+            })
+            .map_err(map_sqlite_err)?;
+
+        let mut summaries = Vec::new();
+        for row in rows {
+            let (track_fingerprint, raw_json, title, artist, updated_at_ms) =
+                row.map_err(map_sqlite_err)?;
+            let doc: LyricDocument = serde_json::from_str(&raw_json).map_err(|err| {
+                CoreError::new(
+                    ErrorCode::StorageError,
+                    "Failed to deserialize manual lyrics summary from userdata.db",
+                )
+                .with_detail(err.to_string())
+            })?;
+            summaries.push(ManualLyricsSummary {
+                track_fingerprint,
+                title,
+                artist,
+                is_synced: doc.is_synced,
+                line_count: u32::try_from(doc.lines.len()).unwrap_or(u32::MAX),
+                updated_at_ms,
+            });
+        }
+        Ok(summaries)
     }
 
     /// Deletes user-imported manual lyrics for a track.
@@ -221,6 +283,34 @@ fn migrate_v1(conn: &Connection) -> CoreResult<()> {
          COMMIT;",
     )
     .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+fn migrate_v2(conn: &Connection) -> CoreResult<()> {
+    let mut existing_cols = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(manual_lyrics)")
+            .map_err(map_sqlite_err)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(map_sqlite_err)?;
+        for col in rows {
+            existing_cols.push(col.map_err(map_sqlite_err)?);
+        }
+    }
+
+    conn.execute_batch("BEGIN;").map_err(map_sqlite_err)?;
+    if !existing_cols.iter().any(|c| c == "title") {
+        conn.execute("ALTER TABLE manual_lyrics ADD COLUMN title TEXT", [])
+            .map_err(map_sqlite_err)?;
+    }
+    if !existing_cols.iter().any(|c| c == "artist") {
+        conn.execute("ALTER TABLE manual_lyrics ADD COLUMN artist TEXT", [])
+            .map_err(map_sqlite_err)?;
+    }
+    conn.execute_batch("PRAGMA user_version = 2; COMMIT;")
+        .map_err(map_sqlite_err)?;
     Ok(())
 }
 

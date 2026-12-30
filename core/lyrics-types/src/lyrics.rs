@@ -107,3 +107,44 @@ pub struct LyricsSearchCandidate {
     /// Whether synced timestamps are available for this candidate.
     pub is_synced: bool,
 }
+
+/// Summary metadata for a user-imported manual lyrics entry stored in `userdata.db`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualLyricsSummary {
+    /// Normalized track fingerprint identifying the bound song.
+    pub track_fingerprint: String,
+    /// User-supplied track title when saved (may be `None` for legacy v1 rows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// User-supplied artist name when saved (may be `None` for legacy v1 rows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// Whether the stored lyrics contain synchronized timestamps.
+    pub is_synced: bool,
+    /// Total number of parsed lyric lines.
+    pub line_count: u32,
+    /// Last modification timestamp in UTC epoch milliseconds.
+    pub updated_at_ms: i64,
+}
+
+/// Dry-run parse preview returned before saving user-imported `.lrc` or plain text lyrics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsPreviewResult {
+    /// Whether valid LRC timestamps were detected.
+    pub is_synced: bool,
+    /// Total number of parsed lyric lines.
+    pub line_count: u32,
+    /// Detected BCP-47 language hint (e.g. `"ja"`, `"en"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language_hint: Option<String>,
+    /// Track title extracted from an embedded `[ti:...]` LRC tag, if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_title: Option<String>,
+    /// Artist name extracted from an embedded `[ar:...]` LRC tag, if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_artist: Option<String>,
+    /// First few parsed lyric lines for visual verification before saving.
+    pub sample_lines: Vec<LyricLine>,
+}

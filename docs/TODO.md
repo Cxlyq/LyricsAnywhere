@@ -96,17 +96,17 @@
 
 > **Execution Order Rationale**: Ordered from highest immediate reuse of existing `lyrics-core` foundations to deepest cross-layer / multi-platform scope.
 
-### P1 · User Custom Lyrics Import UI *(Difficulty: ★☆☆☆☆ · Est. 0.5–1 day)*
-*Existing foundation: `LyricsService::import_manual_lrc`, `UserDataStore::{put,get,delete}_manual_lyrics` (L0a top priority in `userdata.db`), and Tauri command `import_manual_lyrics` are already implemented.*
-- [ ] **Core / Desktop IPC (`core/lyrics-core` & `desktop/src-tauri/src/commands.rs`)**:
-  - [ ] Expose `delete_manual_lyrics(track)` and `list_manual_lyrics()` (fingerprint, title/artist metadata, synced flag, line count, updated timestamp) from `UserDataStore` → `LyricsEngine` → Tauri commands & `tauriBridge.ts` / `mockBridge.ts`
-  - [ ] Ensure deleting manual lyrics clears `preferred_provider = "manual"` and immediately triggers a normal L0b/L1/L2 refetch when targeting the active track
-  - [ ] Add `validate_lrc_preview(raw_lrc)` (or client-side + Core dry-run parse) to report parsed line count, synced vs. plain status, and malformed timestamp warnings before saving
-- [ ] **Desktop Frontend (`desktop/src/windows/main/MainApp.svelte` & `i18n/`)**:
-  - [ ] Add an **Import Lyrics** button/modal in the `Lyrics & AI Explainer` header (supporting `.lrc`/`.txt` file picker, drag-and-drop, and direct text paste)
-  - [ ] Auto-populate **Track Title** & **Artist** from the active playing track while allowing manual Title/Artist editing (so users can pre-import lyrics for tracks not currently playing)
-  - [ ] Display a live parse preview (synced badge, line count, sample timestamps) before confirming import; surface a clear **Manual** badge & one-click **Revert / Delete Manual Lyrics** action on imported tracks
-  - [ ] Add a **Manage Imported Lyrics** list inside `Assets & Storage` (view/delete saved L0a entries) with full `en`/`zh-CN`/`ja` i18n and unit/UI checks
+### P1 · User Custom Lyrics Import UI *(Completed — Target Bundle: `desktop v0.3.0` / `core v0.2.0` after P1+P2+P3)*
+*Implemented on `feat/desktop-manual-lyrics-import-ui`.*
+- [x] **Core / Desktop IPC (`core/lyrics-core` & `desktop/src-tauri/src/commands.rs`)**:
+  - [x] Upgraded `userdata.db` to schema v2 (idempotent `title`/`artist` metadata columns on `manual_lyrics`) and exposed `preview_manual_lyrics`, `list_manual_lyrics`, and `delete_manual_lyrics` across `UserDataStore` → `LyricsService` → `LyricsEngine` → Tauri commands & `tauriBridge.ts` / `mockBridge.ts`
+  - [x] Deleting manual lyrics clears `preferred_provider = "manual"` and immediately triggers a normal L0b/L1/L2 refetch when targeting the active track; pre-importing an offline track persists cleanly without hijacking the currently playing song
+  - [x] Added `preview_lyrics` dry-run validation (line count, synced vs. plain detection, sample timestamps, and `[ti:...]`/`[ar:...]` tag extraction) with unit tests
+- [x] **Desktop Frontend (`ManualLyricsImportModal.svelte`, `MainApp.svelte` & `i18n/`)**:
+  - [x] Added accessible native `<dialog>` **Import Custom Lyrics** modal (`ManualLyricsImportModal.svelte`, supporting `.lrc`/`.txt` picker, drag-and-drop, and direct paste)
+  - [x] Auto-populates **Track Title** & **Artist** from active track or embedded `[ti]`/`[ar]` tags while allowing custom Title/Artist entry for offline pre-import
+  - [x] Live debounced parse preview (synced badge, line count, formatted sample timestamps), **Manual** badge & one-click **Revert** button on active imported tracks
+  - [x] Added **Imported Custom Lyrics** management list inside `Assets & Storage` with full `en`/`zh-CN`/`ja` i18n and zero-warning checks
 
 ### P2 · Custom Third-Party Lyrics Providers, Priority Ordering & Adapter Spec *(Difficulty: ★★☆☆☆ · Est. 2–3 days)*
 *Existing foundation: `LyricProvider` trait (`id`, `priority`, `fetch_best`, `search`, `fetch_by_candidate_id`) and priority-sorted `LyricsService` L0→L1→L2 waterfall already exist in `core/lyrics-core/src/lyrics/`.*
@@ -126,7 +126,7 @@
 ### P3 · Right-Click User Correction & Persistent Overrides (`userdata.db`) *(Difficulty: ★★★☆☆ · Est. 3–5 days)*
 *Existing foundation: `ja_annotator` already models `AnnotationSource::UserEdited` and implements three-tier conservation merging (`UserEdited > LlmRefined > Offline`); `userdata.db` currently stores `track_preferences` and `manual_lyrics` (schema v1).*
 - [ ] **Persistent Storage Migration (`core/lyrics-core/src/storage/userdata_store.rs`)**:
-  - [ ] Upgrade `USERDATA_SCHEMA_VERSION` from `1` → `2` (idempotent forward migration) adding:
+  - [ ] Upgrade `USERDATA_SCHEMA_VERSION` from `2` → `3` (idempotent forward migration) adding:
     - `user_annotation_overrides(lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms)` (`PRIMARY KEY (lyric_doc_id, line_index)`)
     - `user_translation_overrides(lyric_doc_id, target_lang, line_index, text, updated_at_ms)` (`PRIMARY KEY (lyric_doc_id, target_lang, line_index)`)
   - [ ] Keep all user correction tables strictly inside `userdata.db` so `Clear Cache` (`cache.db` wipe) never erases user edits
@@ -218,3 +218,4 @@
 | 2026-12-29 | Phase 2 (Win11 Packaging v0.2.0) | Added `desktop/src-tauri/tauri.windows.conf.json` (NSIS `currentUser` zero-UAC installer with EN/ZH/JA wizard languages, GPL-3.0-only license, WebView2 bootstrapper), aligned desktop manifests strictly to SemVer `0.2.0` (`core/` kept at `0.1.0`), updated `.github/workflows/release.yml` with dual-OS Windows 11 + Linux release notes & PowerShell checksums, updated bilingual README/Windows docs, and locally built & verified `LyricsAnywhere_0.2.0_x64-setup.exe` (`build/desktop-windows-packaging-v0.2.0`). | User installs & smoke-tests `LyricsAnywhere_0.2.0_x64-setup.exe` on Windows 11, then pushes tag `v0.2.0` to trigger the formal dual-OS Draft Release. |
 | 2026-12-29 | Phase 2 (NSIS Locale Bridge) | Added NSIS `NSIS_HOOK_POSTINSTALL` hook (`packaging/windows/installer-hooks.nsh`) and one-shot startup consumer in `AppState::new` (`fix/desktop-win11-installer-locale-bridge`) so the language selected in the Windows NSIS installer (`en` / `zh-CN` / `ja`) automatically configures the app UI and system tray on next launch; added unit test and rebuilt `LyricsAnywhere_0.2.0_x64-setup.exe`. | Re-verify NSIS installer language selection on Windows 11, then push tag `v0.2.0` for the dual-OS Draft Release. |
 | 2026-12-30 | Phase 2.5 (Roadmap) | Pulled dual-OS `v0.2.0` release (`0bd7889`), refreshed bilingual `README(.zh-CN).md` with livelier emoji formatting and a user-facing Roadmap/TODO section, and expanded `docs/TODO(.zh-CN).md` with difficulty/effort-ordered developer task breakdowns for P1 Custom Lyrics Import UI, P2 Custom 3rd-Party Lyrics Providers & Adapter Spec, P3 Right-Click User Corrections (`userdata.db` v2), P4 Multi-Language CN/JP/EN Expansion, and Phase 3 Android 16+ Client (`docs/roadmap-and-readme-update`). | Start P1 (`feat/desktop-manual-lyrics-import-ui`) to unlock custom `.lrc` import in the desktop UI, or P2 (`feat/core-desktop-custom-lyrics-providers`) for pluggable third-party lyrics APIs. |
+| 2026-12-30 | Phase 2.5 (P1) | Implemented P1 User Custom Lyrics Import UI end-to-end on `feat/desktop-manual-lyrics-import-ui`: upgraded `userdata.db` to v2 (`title`/`artist` metadata on `manual_lyrics`), added `ManualLyricsSummary` & `LyricsPreviewResult` (with `[ti]`/`[ar]` extraction), exposed `preview_manual_lyrics` / `list_manual_lyrics` / `delete_manual_lyrics` across Core & Tauri, guarded offline pre-import from hijacking active playback, built native `<dialog>` `ManualLyricsImportModal.svelte` (file picker, drag-and-drop, paste, live preview) + `Manual` badge/Revert button + `Assets & Storage` saved-lyrics list (`en`/`zh-CN`/`ja`), and documented full `rustup` + Conda source-build steps in bilingual `README(.zh-CN).md`. | Verify P1 live in `tauri dev`, merge to `main`, then branch `feat/core-desktop-custom-lyrics-providers` for P2 (target combined release `desktop v0.3.0` + `core v0.2.0` after P1+P2+P3). |

@@ -1,6 +1,8 @@
 //! Comprehensive LRC, enhanced word-level LRC, dual-language LRC, and plain-text parser.
 
-use lyrics_types::{CoreError, CoreResult, ErrorCode, LyricDocument, LyricLine, WordTiming};
+use lyrics_types::{
+    CoreError, CoreResult, ErrorCode, LyricDocument, LyricLine, LyricsPreviewResult, WordTiming,
+};
 
 use crate::lyrics::normalizer::{compute_content_id, detect_language_hint};
 
@@ -109,6 +111,51 @@ pub fn parse_lyrics(
         lines,
         raw_lrc: Some(raw_content.to_string()),
         language_hint,
+    })
+}
+
+/// Extracts optional `[ti:...]` (title) and `[ar:...]` (artist) metadata tags from raw LRC text.
+pub fn extract_lrc_metadata(raw_content: &str) -> (Option<String>, Option<String>) {
+    let mut title = None;
+    let mut artist = None;
+
+    for raw_line in raw_content.lines() {
+        let line = raw_line.trim_end_matches('\r').trim();
+        if !line.starts_with('[') || !line.ends_with(']') {
+            continue;
+        }
+        let inner = &line[1..line.len() - 1];
+        let Some((tag, value)) = inner.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        match tag.trim().to_ascii_lowercase().as_str() {
+            "ti" if title.is_none() => title = Some(value.to_string()),
+            "ar" if artist.is_none() => artist = Some(value.to_string()),
+            _ => {}
+        }
+    }
+
+    (title, artist)
+}
+
+/// Dry-run parses raw `.lrc` or plain text lyrics and returns a structured validation preview.
+pub fn preview_lyrics(raw_content: &str) -> CoreResult<LyricsPreviewResult> {
+    let doc = parse_lyrics(raw_content, "preview", "manual")?;
+    let (detected_title, detected_artist) = extract_lrc_metadata(raw_content);
+    let line_count = u32::try_from(doc.lines.len()).unwrap_or(u32::MAX);
+    let sample_lines = doc.lines.into_iter().take(5).collect();
+
+    Ok(LyricsPreviewResult {
+        is_synced: doc.is_synced,
+        line_count,
+        language_hint: doc.language_hint,
+        detected_title,
+        detected_artist,
+        sample_lines,
     })
 }
 

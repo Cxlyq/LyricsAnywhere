@@ -34,6 +34,8 @@ export const ja: MessageCatalog = {
   "common.default": "既定",
   "common.synced": "同期歌詞",
   "common.plain": "テキスト",
+  "common.manual": "手動インポート",
+  "common.delete": "削除",
 
   // Lyrics & Manual Search panel
   "lyrics.noActiveTrack": "再生中のトラックがありません",
@@ -43,9 +45,35 @@ export const ja: MessageCatalog = {
   "lyrics.offsetLater": "+200ms",
   "lyrics.offsetMs": "{ms}ms",
   "lyrics.refetch": "再取得",
+  "lyrics.importBtn": "歌詞を取込",
+  "lyrics.revertManualBtn": "自動に戻す",
+  "lyrics.revertManualTitle": "手動インポートした歌詞を削除し、自動取得に戻します",
   "lyrics.manualSearchPlaceholder": "キーワードで歌詞を手動検索...",
   "lyrics.emptyHint":
     "歌詞が読み込まれたら、任意の行をクリックして語彙や文法を解説できます。",
+
+  // Manual Lyrics Import modal
+  "importModal.title": "カスタム歌詞をインポート",
+  "importModal.subtitle":
+    "ローカルの .lrc / .txt ファイルを選択または貼り付けて取り込めます。保護された userdata.db に最優先ソースとして保存されます。",
+  "importModal.chooseFile": ".lrc / .txt ファイルを選択",
+  "importModal.dropHint": "またはファイルをここにドラッグ＆ドロップ",
+  "importModal.useActiveTrack": "再生中の曲情報を入力",
+  "importModal.useDetectedTags": "LRC タグを適用（{title}）",
+  "importModal.trackTitle": "曲名",
+  "importModal.trackTitlePlaceholder": "正確な曲名を入力（必須）",
+  "importModal.trackArtist": "アーティスト",
+  "importModal.trackArtistPlaceholder": "アーティスト名を入力（高精度マッチのため推奨）",
+  "importModal.rawLyrics": "歌詞テキスト（.lrc またはプレーンテキスト）",
+  "importModal.rawLyricsPlaceholder":
+    "[00:12.00]沈むように溶けてゆくように\n[00:16.50]二人だけの空が広がる夜に",
+  "importModal.previewTitle": "解析プレビュー",
+  "importModal.previewLines": "{count} 行",
+  "importModal.previewEmpty": "ファイルを選択するか歌詞を貼り付けると解析プレビューが表示されます。",
+  "importModal.saveBtn": "保存して紐付ける",
+  "importModal.savingBtn": "保存中...",
+  "importModal.titleRequired": "保存する前に曲名を入力してください。",
+  "importModal.fileReadError": "ファイルの読み込みに失敗しました：{error}",
 
   // AI Explainer panel
   "explainer.title": "AI 歌詞解説",
@@ -182,6 +210,13 @@ export const ja: MessageCatalog = {
   "assets.storageUserdata": "ユーザーデータ（userdata.db）",
   "assets.storageAssets": "辞書アセット（assets_dir）",
   "assets.clearCacheBtn": "一時キャッシュを削除",
+  "assets.manualLyricsTitle": "インポート済みのカスタム歌詞",
+  "assets.manualLyricsDesc":
+    "保護された userdata.db（L0a 最優先）に保存され、一時キャッシュ削除でも消えません。",
+  "assets.manualLyricsEmpty":
+    "まだカスタム歌詞はありません。「歌詞を取込」から任意の楽曲に .lrc を紐付けられます。",
+  "assets.manualLyricsUnknownTrack": "以前の登録（{fp}）",
+  "assets.manualLyricsLineCount": "{count} 行",
 
   // Built-in dictionary catalog localization
   "asset.ja-ipadic-v1.name": "日本語辞書（IPADIC 軽量版）",
@@ -195,6 +230,10 @@ export const ja: MessageCatalog = {
   "banner.manualSearchFailed": "手動検索に失敗しました：{error}",
   "banner.selectedLyrics": "歌詞を選択しました：{title}（{artist}）",
   "banner.bindLyricsFailed": "歌詞の紐付けに失敗しました：{error}",
+  "banner.manualLyricsImported": "「{title}」のカスタム歌詞を保存しました（{count} 行）。",
+  "banner.manualLyricsImportFailed": "歌詞のインポートに失敗しました：{error}",
+  "banner.manualLyricsDeleted": "カスタム歌詞を削除しました。",
+  "banner.manualLyricsDeleteFailed": "カスタム歌詞の削除に失敗しました：{error}",
   "banner.proxySaved": "ネットワークプロキシ設定を保存しました。",
   "banner.annotatorSaved": "日本語辞書・注音設定を適用しました。",
   "banner.llmSaved":

@@ -14,15 +14,15 @@ pub mod provider;
 use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
-    CoreError, CoreResult, ErrorCode, LyricDocument, LyricsQuery, LyricsSearchCandidate,
-    ManualSearchQuery, TrackIdentity,
+    CoreError, CoreResult, ErrorCode, LyricDocument, LyricsPreviewResult, LyricsQuery,
+    LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery, TrackIdentity,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::net::NetClient;
 use crate::storage::StorageManager;
 
-pub use self::lrc_parser::parse_lyrics;
+pub use self::lrc_parser::{extract_lrc_metadata, parse_lyrics, preview_lyrics};
 pub use self::lrclib::{LrclibProvider, DEFAULT_LRCLIB_BASE_URL, LRCLIB_PROVIDER_ID};
 pub use self::normalizer::{
     clean_artist, clean_title, compute_content_id, compute_track_fingerprint, detect_language_hint,
@@ -249,14 +249,52 @@ impl LyricsService {
         track: &TrackIdentity,
         raw_lrc: &str,
     ) -> CoreResult<LyricDocument> {
+        if track.title.trim().is_empty() {
+            return Err(CoreError::new(
+                ErrorCode::InvalidConfig,
+                "Track title must not be empty when importing manual lyrics",
+            ));
+        }
         let track_fingerprint = compute_track_fingerprint(track);
         let doc = parse_lyrics(raw_lrc, &track_fingerprint, MANUAL_PROVIDER_ID)?;
-        self.storage.userdata().put_manual_lyrics(&doc)?;
+        self.storage.userdata().put_manual_lyrics_with_meta(
+            &doc,
+            Some(track.title.trim()),
+            Some(track.artist.trim()),
+        )?;
         let _ = self
             .storage
             .userdata()
             .set_preferred_provider(&track_fingerprint, Some(MANUAL_PROVIDER_ID));
         Ok(doc)
+    }
+
+    /// Dry-run validates and previews raw `.lrc` or plain text lyrics before saving.
+    pub fn preview_manual_lrc(&self, raw_lrc: &str) -> CoreResult<LyricsPreviewResult> {
+        preview_lyrics(raw_lrc)
+    }
+
+    /// Lists all user-imported manual lyrics entries persisted in `userdata.db`.
+    pub fn list_manual_lyrics(&self) -> CoreResult<Vec<ManualLyricsSummary>> {
+        self.storage.userdata().list_manual_lyrics()
+    }
+
+    /// Removes user-imported manual lyrics for `track_fingerprint` and clears `"manual"` pinning.
+    pub fn delete_manual_lyrics(&self, track_fingerprint: &str) -> CoreResult<()> {
+        let fp = track_fingerprint.trim();
+        if fp.is_empty() {
+            return Err(CoreError::new(
+                ErrorCode::InvalidConfig,
+                "Track fingerprint must not be empty",
+            ));
+        }
+        self.storage.userdata().delete_manual_lyrics(fp)?;
+        if let Some(pref) = self.storage.userdata().get_track_preference(fp)? {
+            if pref.preferred_provider.as_deref() == Some(MANUAL_PROVIDER_ID) {
+                let _ = self.storage.userdata().set_preferred_provider(fp, None);
+            }
+        }
+        Ok(())
     }
 
     fn ordered_providers(
@@ -681,5 +719,69 @@ mod tests {
         assert!(!doc.is_synced);
         assert_eq!(doc.lines.len(), 2);
         assert_eq!(doc.lines[0].text, "First plain line");
+    }
+
+    #[test]
+    fn manual_lyrics_preview_list_and_delete_roundtrip() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(test_paths(dir.path())).expect("open storage"));
+        let service = LyricsService::with_providers(storage.clone(), Vec::new());
+
+        let raw = "[ti:夜に駆ける]\n[ar:YOASOBI]\n[00:12.00]沈むように溶けてゆくように\n[00:16.50]二人だけの空が広がる夜に";
+        let preview = service.preview_manual_lrc(raw).expect("preview lrc");
+        assert!(preview.is_synced);
+        assert_eq!(preview.line_count, 2);
+        assert_eq!(preview.detected_title.as_deref(), Some("夜に駆ける"));
+        assert_eq!(preview.detected_artist.as_deref(), Some("YOASOBI"));
+        assert_eq!(preview.sample_lines.len(), 2);
+
+        let track = TrackIdentity {
+            title: "夜に駆ける".to_string(),
+            artist: "YOASOBI".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "manual".to_string(),
+        };
+        let doc = service
+            .import_manual_lrc(&track, raw)
+            .expect("import manual lrc");
+
+        let list = service.list_manual_lyrics().expect("list manual lyrics");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].track_fingerprint, doc.track_fingerprint);
+        assert_eq!(list[0].title.as_deref(), Some("夜に駆ける"));
+        assert_eq!(list[0].artist.as_deref(), Some("YOASOBI"));
+        assert!(list[0].is_synced);
+        assert_eq!(list[0].line_count, 2);
+
+        // Blank title must be rejected cleanly.
+        let bad_track = TrackIdentity {
+            title: "   ".to_string(),
+            artist: "YOASOBI".to_string(),
+            album: None,
+            duration_ms: None,
+            source_app: "manual".to_string(),
+        };
+        assert_eq!(
+            service
+                .import_manual_lrc(&bad_track, raw)
+                .expect_err("blank title must fail")
+                .code,
+            ErrorCode::InvalidConfig
+        );
+
+        // Deleting clears both manual_lyrics row and "manual" preferred_provider pinning.
+        service
+            .delete_manual_lyrics(&doc.track_fingerprint)
+            .expect("delete manual lyrics");
+        assert!(service
+            .list_manual_lyrics()
+            .expect("list after delete")
+            .is_empty());
+        let pref = storage
+            .userdata()
+            .get_track_preference(&doc.track_fingerprint)
+            .expect("read pref");
+        assert_eq!(pref.and_then(|p| p.preferred_provider), None);
     }
 }

@@ -10,9 +10,9 @@ use lyrics_types::{
     AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetKind, AssetState,
     CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest,
     IndexedText, LineExplanation, LineRubyOverride, LlmConnectivityResult, LlmProfile,
-    LyricDocument, LyricsQuery, LyricsSearchCandidate, ManualSearchQuery, MediaPlaybackInput,
-    NetConfig, RomajiStyle, StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest,
-    TranslationResult, TranslatorConfig,
+    LyricDocument, LyricsPreviewResult, LyricsQuery, LyricsSearchCandidate, ManualLyricsSummary,
+    ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle, StorageStats, SyncSnapshot,
+    TrackIdentity, TranslateRequest, TranslationResult, TranslatorConfig,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -668,15 +668,37 @@ impl LyricsEngine {
     }
 
     /// Imports user-supplied raw `.lrc` or plain lyrics into protected `userdata.db`.
+    ///
+    /// When the imported track matches the currently active track, binds it immediately to
+    /// `media_sync` and emits [`CoreEvent::LyricsLoaded`]; importing an offline/other track
+    /// persists cleanly without disturbing the currently playing song.
     pub fn import_manual_lyrics(
         &self,
         track: &TrackIdentity,
         raw_lrc: &str,
     ) -> CoreResult<LyricDocument> {
         let doc = self.lyrics.import_manual_lrc(track, raw_lrc)?;
-        let _ = self.media_sync.set_active_lyrics(doc.clone());
-        self.emit(CoreEvent::LyricsLoaded(doc.clone()));
+        let active_fp = self.media_sync.active_track_fingerprint()?;
+        if active_fp.as_deref() == Some(doc.track_fingerprint.as_str()) {
+            let _ = self.media_sync.set_active_lyrics(doc.clone());
+            self.emit(CoreEvent::LyricsLoaded(doc.clone()));
+        }
         Ok(doc)
+    }
+
+    /// Dry-run validates and previews raw `.lrc` or plain text lyrics before importing.
+    pub fn preview_manual_lyrics(&self, raw_lrc: &str) -> CoreResult<LyricsPreviewResult> {
+        self.lyrics.preview_manual_lrc(raw_lrc)
+    }
+
+    /// Lists all user-imported manual lyrics entries stored in `userdata.db`.
+    pub fn list_manual_lyrics(&self) -> CoreResult<Vec<ManualLyricsSummary>> {
+        self.lyrics.list_manual_lyrics()
+    }
+
+    /// Deletes a user-imported manual lyrics entry from `userdata.db` and clears `"manual"` pinning.
+    pub fn delete_manual_lyrics(&self, track_fingerprint: &str) -> CoreResult<()> {
+        self.lyrics.delete_manual_lyrics(track_fingerprint)
     }
 
     /// Atomically hot-reloads global network and proxy settings across all subsystems.

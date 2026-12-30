@@ -36,6 +36,8 @@ export const en = {
   "common.default": "Default",
   "common.synced": "Synced",
   "common.plain": "Plain",
+  "common.manual": "Manual",
+  "common.delete": "Delete",
 
   // Lyrics & Manual Search panel
   "lyrics.noActiveTrack": "No Active Track",
@@ -45,9 +47,35 @@ export const en = {
   "lyrics.offsetLater": "+200ms",
   "lyrics.offsetMs": "{ms}ms",
   "lyrics.refetch": "Refetch",
+  "lyrics.importBtn": "Import LRC",
+  "lyrics.revertManualBtn": "Revert",
+  "lyrics.revertManualTitle": "Delete imported manual lyrics and revert to automatic lookup",
   "lyrics.manualSearchPlaceholder": "Manual lyrics search keyword...",
   "lyrics.emptyHint":
     "Click any lyric line once loaded to inspect vocabulary and grammar.",
+
+  // Manual Lyrics Import modal
+  "importModal.title": "Import Custom Lyrics",
+  "importModal.subtitle":
+    "Import a local .lrc or plain-text file, or paste lyrics directly. Saved in userdata.db with top priority.",
+  "importModal.chooseFile": "Choose .lrc / .txt File",
+  "importModal.dropHint": "or drop a .lrc / .txt file here",
+  "importModal.useActiveTrack": "Fill from Playing Track",
+  "importModal.useDetectedTags": "Use LRC Tags ({title})",
+  "importModal.trackTitle": "Track Title",
+  "importModal.trackTitlePlaceholder": "Exact song title (required)",
+  "importModal.trackArtist": "Artist",
+  "importModal.trackArtistPlaceholder": "Artist name (recommended for accurate matching)",
+  "importModal.rawLyrics": "Lyrics Content (.lrc or Plain Text)",
+  "importModal.rawLyricsPlaceholder":
+    "[00:12.00]沈むように溶けてゆくように\n[00:16.50]二人だけの空が広がる夜に",
+  "importModal.previewTitle": "Parse Preview",
+  "importModal.previewLines": "{count} lines",
+  "importModal.previewEmpty": "Load a file or paste lyrics above to validate before saving.",
+  "importModal.saveBtn": "Save & Bind Lyrics",
+  "importModal.savingBtn": "Saving...",
+  "importModal.titleRequired": "Please enter a track title before saving.",
+  "importModal.fileReadError": "Could not read file: {error}",
 
   // AI Explainer panel
   "explainer.title": "AI Line Explainer",
@@ -188,6 +216,13 @@ export const en = {
   "assets.storageUserdata": "User Data (userdata.db)",
   "assets.storageAssets": "Assets (assets_dir)",
   "assets.clearCacheBtn": "Clear Disposable Cache",
+  "assets.manualLyricsTitle": "Imported Custom Lyrics",
+  "assets.manualLyricsDesc":
+    "Saved in protected userdata.db (L0a priority) and never removed when clearing disposable cache.",
+  "assets.manualLyricsEmpty":
+    "No custom lyrics imported yet. Use \"Import LRC\" to bind local .lrc files to any song.",
+  "assets.manualLyricsUnknownTrack": "Legacy Entry ({fp})",
+  "assets.manualLyricsLineCount": "{count} lines",
 
   // Built-in dictionary catalog localization
   "asset.ja-ipadic-v1.name": "Japanese Dictionary (IPADIC Compact)",
@@ -201,6 +236,10 @@ export const en = {
   "banner.manualSearchFailed": "Manual search failed: {error}",
   "banner.selectedLyrics": "Selected lyrics: {title} ({artist})",
   "banner.bindLyricsFailed": "Failed to bind lyrics: {error}",
+  "banner.manualLyricsImported": "Imported custom lyrics for {title} ({count} lines).",
+  "banner.manualLyricsImportFailed": "Failed to import lyrics: {error}",
+  "banner.manualLyricsDeleted": "Removed custom lyrics.",
+  "banner.manualLyricsDeleteFailed": "Failed to remove custom lyrics: {error}",
   "banner.proxySaved": "Network proxy updated and persisted.",
   "banner.annotatorSaved": "Japanese dictionary & annotator settings applied.",
   "banner.llmSaved":

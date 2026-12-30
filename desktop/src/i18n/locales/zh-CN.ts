@@ -33,6 +33,8 @@ export const zhCN: MessageCatalog = {
   "common.default": "默认",
   "common.synced": "同步歌词",
   "common.plain": "纯文本",
+  "common.manual": "手动导入",
+  "common.delete": "删除",
 
   // Lyrics & Manual Search panel
   "lyrics.noActiveTrack": "当前无正在播放的歌曲",
@@ -42,8 +44,34 @@ export const zhCN: MessageCatalog = {
   "lyrics.offsetLater": "+200ms",
   "lyrics.offsetMs": "{ms}ms",
   "lyrics.refetch": "重新获取",
+  "lyrics.importBtn": "导入歌词",
+  "lyrics.revertManualBtn": "恢复自动",
+  "lyrics.revertManualTitle": "删除该曲目手动导入的歌词，恢复自动联网匹配",
   "lyrics.manualSearchPlaceholder": "输入关键词手动搜索歌词...",
   "lyrics.emptyHint": "加载歌词后，点击任意一行即可查看词汇与语法解析。",
+
+  // Manual Lyrics Import modal
+  "importModal.title": "导入自定义歌词",
+  "importModal.subtitle":
+    "支持选择本地 .lrc / .txt 文件、拖放或直接粘贴；导入后保存在受保护的 userdata.db 并享有最高匹配优先级。",
+  "importModal.chooseFile": "选择 .lrc / .txt 文件",
+  "importModal.dropHint": "或直接将歌词文件拖放到此处",
+  "importModal.useActiveTrack": "填入当前播放曲目",
+  "importModal.useDetectedTags": "采用 LRC 内嵌标签（{title}）",
+  "importModal.trackTitle": "歌曲名称",
+  "importModal.trackTitlePlaceholder": "请输入清晰的歌名（必填）",
+  "importModal.trackArtist": "歌手名称",
+  "importModal.trackArtistPlaceholder": "请输入歌手名（建议填写以精准匹配）",
+  "importModal.rawLyrics": "歌词内容（标准 .lrc 或纯文本）",
+  "importModal.rawLyricsPlaceholder":
+    "[00:12.00]沈むように溶けてゆくように\n[00:16.50]二人だけの空が広がる夜に",
+  "importModal.previewTitle": "解析预览",
+  "importModal.previewLines": "共 {count} 行",
+  "importModal.previewEmpty": "请选择文件或在上方粘贴歌词，系统将实时校验格式。",
+  "importModal.saveBtn": "保存并绑定歌词",
+  "importModal.savingBtn": "正在保存...",
+  "importModal.titleRequired": "请先填写歌曲名称再保存。",
+  "importModal.fileReadError": "读取文件失败：{error}",
 
   // AI Explainer panel
   "explainer.title": "AI 逐句精讲",
@@ -177,6 +205,13 @@ export const zhCN: MessageCatalog = {
   "assets.storageUserdata": "用户数据（userdata.db）",
   "assets.storageAssets": "离线词典资源（assets_dir）",
   "assets.clearCacheBtn": "清理可重建缓存",
+  "assets.manualLyricsTitle": "已导入的自定义歌词",
+  "assets.manualLyricsDesc":
+    "保存在受保护的 userdata.db（L0a 最高优先级），清理可重建缓存时不会被删除。",
+  "assets.manualLyricsEmpty":
+    "尚未导入自定义歌词。点击「导入歌词」即可为任意曲目绑定本地 .lrc 文件。",
+  "assets.manualLyricsUnknownTrack": "早期导入记录（{fp}）",
+  "assets.manualLyricsLineCount": "{count} 行",
 
   // Built-in dictionary catalog localization
   "asset.ja-ipadic-v1.name": "日语词典（IPADIC 精简版）",
@@ -190,6 +225,10 @@ export const zhCN: MessageCatalog = {
   "banner.manualSearchFailed": "手动搜索失败：{error}",
   "banner.selectedLyrics": "已切换歌词：{title}（{artist}）",
   "banner.bindLyricsFailed": "绑定歌词失败：{error}",
+  "banner.manualLyricsImported": "已导入《{title}》自定义歌词（共 {count} 行）。",
+  "banner.manualLyricsImportFailed": "导入歌词失败：{error}",
+  "banner.manualLyricsDeleted": "已移除自定义歌词。",
+  "banner.manualLyricsDeleteFailed": "移除自定义歌词失败：{error}",
   "banner.proxySaved": "网络代理设置已更新并保存。",
   "banner.annotatorSaved": "日语词典与注音设置已生效。",
   "banner.llmSaved": "模型配置已保存（密钥已加密存入系统凭据管理器）。",

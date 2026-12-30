@@ -96,17 +96,17 @@
 
 > **排序依据**：结合当前 `lyrics-core` 与 `desktop/` 已有代码底座的复用程度、数据库/契约改动范围以及跨端复杂度综合排序。
 
-### P1 · 用户自定义歌词导入界面（难度：★☆☆☆☆ · 预计 0.5–1 天）
-*已有底座：`LyricsService::import_manual_lrc`、`UserDataStore::{put,get,delete}_manual_lyrics`（`userdata.db` 最高优先级 L0a）以及 Tauri 命令 `import_manual_lyrics` 均已就绪。*
-- [ ] **Core 与桌面端 IPC（`core/lyrics-core` 与 `desktop/src-tauri/src/commands.rs`）**：
-  - [ ] 从 `UserDataStore` → `LyricsEngine` → Tauri 命令与 `tauriBridge.ts` / `mockBridge.ts` 补齐 `delete_manual_lyrics(track)` 与 `list_manual_lyrics()`（返回曲目指纹、歌名/歌手元数据、是否含时间轴、行数、更新时间）
-  - [ ] 删除手动歌词时自动清理该曲目的 `preferred_provider = "manual"`；若为当前播放曲目则立即触发 L0b/L1/L2 重新检索
-  - [ ] 提供导入前预解析校验（`validate_lrc_preview` 或前端+Core 干跑解析），明确提示解析行数、同步/纯文本状态与异常时间戳告警
-- [ ] **桌面端前端交互（`desktop/src/windows/main/MainApp.svelte` 与 `i18n/`）**：
-  - [ ] 在「歌词与 AI 精讲」顶部栏新增**导入歌词**入口与弹窗（支持选择本地 `.lrc`/`.txt` 文件、拖放导入及直接粘贴纯文本）
-  - [ ] 默认自动填充当前正在播放歌曲的**歌名与歌手**，同时允许手动填写清晰歌名与歌手（支持离线提前为未播放曲目导入歌词）
-  - [ ] 确认保存前展示解析预览（同步徽章、总行数、示例时间轴）；已导入手动歌词的曲目展示 **Manual** 标记并提供一键**还原/删除手动歌词**操作
-  - [ ] 在「资源与存储」页新增**已导入自定义歌词管理列表**（查看/删除 `userdata.db` 中的 L0a 记录），并补齐中/日/英三语词条与测试
+### P1 · 用户自定义歌词导入界面（已完成 — P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）
+*已在 `feat/desktop-manual-lyrics-import-ui` 完成。*
+- [x] **Core 与桌面端 IPC（`core/lyrics-core` 与 `desktop/src-tauri/src/commands.rs`）**：
+  - [x] 将 `userdata.db` 幂等升级至 schema v2（为 `manual_lyrics` 增加 `title`/`artist` 元数据列），并在 `UserDataStore` → `LyricsService` → `LyricsEngine` → Tauri 命令与 `tauriBridge.ts` / `mockBridge.ts` 补齐 `preview_manual_lyrics`、`list_manual_lyrics`、`delete_manual_lyrics`
+  - [x] 删除手动歌词时自动清理 `preferred_provider = "manual"` 并在命中当前曲目时立即重拉自动歌词；提前导入其它歌曲时仅落盘不抢占当前正在播放的歌词
+  - [x] 新增 `preview_lyrics` 导入前预解析校验（行数、同步/纯文本状态、示例时间戳与 `[ti:...]`/`[ar:...]` 标签提取）并补充单元测试
+- [x] **桌面端前端交互（`ManualLyricsImportModal.svelte`、`MainApp.svelte` 与 `i18n/`）**：
+  - [x] 基于原生 `<dialog>` 实现无障碍**导入自定义歌词**弹窗（支持 `.lrc`/`.txt` 选择、拖放导入与直接粘贴）
+  - [x] 自动填充当前播放歌曲或 LRC 内嵌 `[ti]`/`[ar]` 标签的歌名与歌手，同时支持离线手动指定任意曲目
+  - [x] 实时防抖解析预览（同步徽章、总行数、格式化示例时间戳），为手动歌词曲目展示 **手动导入** 徽章与一键**恢复自动**按钮
+  - [x] 在「词典与存储」页新增**已导入的自定义歌词**管理列表，并补齐中/日/英三语词条与零警告校验
 
 ### P2 · 第三方自定义歌词源接入、优先级排序与数据适配标准（难度：★★☆☆☆ · 预计 2–3 天）
 *已有底座：`core/lyrics-core/src/lyrics/` 已抽象 `LyricProvider` Trait（含 `id`、`priority`、`fetch_best`、`search`、`fetch_by_candidate_id`）及按优先级排序的 L0→L1→L2 瀑布流。*
@@ -126,7 +126,7 @@
 ### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（难度：★★★☆☆ · 预计 3–5 天）
 *已有底座：`ja_annotator` 已内置 `AnnotationSource::UserEdited` 与三层守恒合并逻辑（`UserEdited > LlmRefined > Offline`）；`userdata.db` 当前为 schema v1（仅含 `track_preferences` 与 `manual_lyrics`）。*
 - [ ] **受保护存储库升级（`core/lyrics-core/src/storage/userdata_store.rs`）**：
-  - [ ] 将 `USERDATA_SCHEMA_VERSION` 从 `1` 幂等迁移至 `2`，新增两张受保护表：
+  - [ ] 将 `USERDATA_SCHEMA_VERSION` 从 `2` 幂等迁移至 `3`，新增两张受保护表：
     - `user_annotation_overrides(lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms)`（`PRIMARY KEY (lyric_doc_id, line_index)`）
     - `user_translation_overrides(lyric_doc_id, target_lang, line_index, text, updated_at_ms)`（`PRIMARY KEY (lyric_doc_id, target_lang, line_index)`）
   - [ ] 全部用户校正数据严格存放在 `userdata.db` 中，与 `cache.db` 物理隔离，确保「清除缓存」永不抹除用户手工校正记录
@@ -218,3 +218,4 @@
 | 2026-12-29 | 第二阶段（Win11 打包 v0.2.0） | 在 `build/desktop-windows-packaging-v0.2.0` 新增 `desktop/src-tauri/tauri.windows.conf.json`（NSIS `currentUser` 免 UAC 安装、中/日/英向导语言、GPLv3 协议与 WebView2 引导）、将桌面端三处版本号严格对齐至 `0.2.0`（`core/` 保持 `0.1.0`）、完善 `.github/workflows/release.yml` 双平台 Release Notes 与 PowerShell 校验命令、同步更新双语 README 与 Windows 规范文档，并在本机实测构建 `LyricsAnywhere_0.2.0_x64-setup.exe`。 | 用户在本机 Windows 11 实装验收 `LyricsAnywhere_0.2.0_x64-setup.exe` 后推送 `v0.2.0` 标签触发双平台正式 Draft Release。 |
 | 2026-12-29 | 第二阶段（NSIS 语言透传） | 在 `fix/desktop-win11-installer-locale-bridge` 新增 NSIS `NSIS_HOOK_POSTINSTALL` 钩子（`packaging/windows/installer-hooks.nsh`）与 `AppState::new` 一次性语言交接消费逻辑，使 Windows 安装向导中所选语言（`en`/`zh-CN`/`ja`）在首次启动时同步应用到主界面与系统托盘；补齐单元测试并重新打包 `LyricsAnywhere_0.2.0_x64-setup.exe`。 | 复测安装包选择 English 启动效果，确认后打标签 `v0.2.0` 发布双平台正式版。 |
 | 2026-12-30 | 第二阶段半（路线图规划） | 拉取 Windows 11 + Linux 双平台正式版 `v0.2.0`（`0bd7889`），将双语 `README(.zh-CN).md` 焕新为带 Emoji 的生动排版并新增面向普通用户的「后续规划（Roadmap / TODO）」板块，同时在 `docs/TODO(.zh-CN).md` 中按实现难易程度与开发周期由易到难拆分 P1 自定义歌词导入 UI、P2 第三方歌词源接入与协议规范、P3 右键人工校正（`userdata.db` v2）、P4 中日英多语言扩展及第三阶段 Android 16+ 开发者详细待办清单（`docs/roadmap-and-readme-update`）。 | 建议优先切出 `feat/desktop-manual-lyrics-import-ui` 落地 P1 自定义歌词导入界面，或启动 P2 `feat/core-desktop-custom-lyrics-providers`。 |
+| 2026-12-30 | 第二阶段半（P1） | 在 `feat/desktop-manual-lyrics-import-ui` 完成 P1 用户自定义歌词导入全链路：`userdata.db` 幂等升级 v2（保存歌名/歌手元数据）、新增 `ManualLyricsSummary` 与 `LyricsPreviewResult`（含 `[ti]`/`[ar]` 提取）、贯通 `preview_manual_lyrics` / `list_manual_lyrics` / `delete_manual_lyrics`（含离线预导入不抢占当前播放保护）、新增原生 `<dialog>` 弹窗 `ManualLyricsImportModal.svelte`（选文件/拖放/粘贴/实时解析预览）+ 手动徽章/恢复自动按钮 + 「词典与存储」已导入列表（中/日/英三语），并补齐双语 `README(.zh-CN).md` 中 `rustup` 与 Conda 从源码构建的详细步骤。 | 实机验收 P1 导入/恢复/管理交互后合入 `main`，随后切出 P2 分支（P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）。 |
