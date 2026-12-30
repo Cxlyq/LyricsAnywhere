@@ -1,8 +1,8 @@
 # LyricsAnywhere 开发进度与待办看板（TODO）
 
 > 语言：[English](TODO.md) | **简体中文**
-> **最后更新**：2026-12-29
-> **当前阶段**：`第二阶段：桌面端 Tauri v2（Linux 适配）`（第一阶段 Rust Core M0–M6 已完成并打标签 `core-v0.1.0`；Windows 11 桌面端已基本完成）
+> **最后更新**：2026-12-30
+> **当前阶段**：`第二阶段半：v0.2.0 后桌面端与核心功能演进`（第一阶段 Rust Core M0–M6 已打标签 `core-v0.1.0`；第二阶段 Windows 11 与 Linux 双端桌面版已发布 `v0.2.0`）
 > **当前分支**：`main`
 > **Rust 环境**：`conda activate lyrics-anywhere`（`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`）
 
@@ -78,7 +78,7 @@
 
 ---
 
-## 第二阶段：桌面端 Tauri v2 + Svelte 5（进行中 — Windows 11 优先）
+## 第二阶段：桌面端 Tauri v2 + Svelte 5（已完成 — 已发布 `v0.2.0`）
 - [x] 冻结全端通用前后端桥接契约与播放/暂停/切歌时序模型（`docs/client-bridge-contract.zh-CN.md`）及 Windows 11 桌面端 Tauri v2 + Svelte 5 实现规范（`docs/platforms/windows.zh-CN.md`）
 - [x] 初始化 `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript 工程并直连 `core/lyrics-core`（内置 `mockBridge.ts` 支持前后端并行开发），并整理 Ubuntu 26.04 LTS（`x86_64`）环境文档（`docs/platforms/linux.zh-CN.md`）
 - [x] Windows 11：WinRT GSMTC 媒体监听（四级多播放器优先级与广告过滤）+ 透明置顶鼠标穿透悬浮窗 + 多语言系统托盘与全局快捷键 + 凭据管理器 + 单实例防多开 + NSIS 打包（`tauri.windows.conf.json`，`v0.2.0`）
@@ -92,11 +92,84 @@
 - [x] 桌面端 UI 视觉重构（方案 A Fluent 2 × Linear/Apple 极简设计准则与语义 Token、固定视口独立滚动分栏、浮动 Toast 与悬浮窗毛玻璃胶囊、优雅退出与中/日/英多语言）
 - [x] 跨平台悬浮窗外部自定义 CSS（`data_dir/custom-overlay.css` 加载与 2 秒热重载监听、`@layer la-overlay-defaults` 级联层 + `--la-*` CSS 变量 + 稳定 `.la-*` 选择器与双语指南 `docs/overlay-css-customization(.zh-CN).md`，`feat/desktop-custom-overlay-css`）
 
-## 第三阶段：Android 16+ 客户端（规划中）
-- [ ] 初始化 `android/` Kotlin + Jetpack Compose 工程并集成 `lyrics-ffi` (`.so` + Kotlin bindings)
-- [ ] 实现 `NotificationListenerService` + `MediaSessionManager` 媒体状态监听
-- [ ] 实现权限引导流与合规前台服务 + `WindowManager` 轻量原生悬浮窗
-- [ ] 接入 `Context.cacheDir` / `filesDir` / `noBackupFilesDir` 路径注入与 `onTrimMemory` 联动
+## 第二阶段半：v0.2.0 后功能演进规划（按实现难度与开发周期由易到难排序）
+
+> **排序依据**：结合当前 `lyrics-core` 与 `desktop/` 已有代码底座的复用程度、数据库/契约改动范围以及跨端复杂度综合排序。
+
+### P1 · 用户自定义歌词导入界面（难度：★☆☆☆☆ · 预计 0.5–1 天）
+*已有底座：`LyricsService::import_manual_lrc`、`UserDataStore::{put,get,delete}_manual_lyrics`（`userdata.db` 最高优先级 L0a）以及 Tauri 命令 `import_manual_lyrics` 均已就绪。*
+- [ ] **Core 与桌面端 IPC（`core/lyrics-core` 与 `desktop/src-tauri/src/commands.rs`）**：
+  - [ ] 从 `UserDataStore` → `LyricsEngine` → Tauri 命令与 `tauriBridge.ts` / `mockBridge.ts` 补齐 `delete_manual_lyrics(track)` 与 `list_manual_lyrics()`（返回曲目指纹、歌名/歌手元数据、是否含时间轴、行数、更新时间）
+  - [ ] 删除手动歌词时自动清理该曲目的 `preferred_provider = "manual"`；若为当前播放曲目则立即触发 L0b/L1/L2 重新检索
+  - [ ] 提供导入前预解析校验（`validate_lrc_preview` 或前端+Core 干跑解析），明确提示解析行数、同步/纯文本状态与异常时间戳告警
+- [ ] **桌面端前端交互（`desktop/src/windows/main/MainApp.svelte` 与 `i18n/`）**：
+  - [ ] 在「歌词与 AI 精讲」顶部栏新增**导入歌词**入口与弹窗（支持选择本地 `.lrc`/`.txt` 文件、拖放导入及直接粘贴纯文本）
+  - [ ] 默认自动填充当前正在播放歌曲的**歌名与歌手**，同时允许手动填写清晰歌名与歌手（支持离线提前为未播放曲目导入歌词）
+  - [ ] 确认保存前展示解析预览（同步徽章、总行数、示例时间轴）；已导入手动歌词的曲目展示 **Manual** 标记并提供一键**还原/删除手动歌词**操作
+  - [ ] 在「资源与存储」页新增**已导入自定义歌词管理列表**（查看/删除 `userdata.db` 中的 L0a 记录），并补齐中/日/英三语词条与测试
+
+### P2 · 第三方自定义歌词源接入、优先级排序与数据适配标准（难度：★★☆☆☆ · 预计 2–3 天）
+*已有底座：`core/lyrics-core/src/lyrics/` 已抽象 `LyricProvider` Trait（含 `id`、`priority`、`fetch_best`、`search`、`fetch_by_candidate_id`）及按优先级排序的 L0→L1→L2 瀑布流。*
+- [ ] **第三方歌词供应协议标准文档（`docs/lyrics-provider-spec(.zh-CN).md`）**：
+  - [ ] 冻结开放的 **LyricsAnywhere 自定义歌词 HTTP 协议 v1**：明确请求参数/JSON 字段（`title`、`artist`、`album`、`durationMs`、`keyword`）、标准响应结构（`syncedLyrics`、`plainLyrics`、`candidates[]`、`candidateId`、`languageHint`、可选 `embeddedTranslation`）、HTTP 状态码语义（`200` / `404` / `401` / `429`）与超时/报错规范
+  - [ ] 提供极简可运行的本地适配器参考模板（如轻量 Node.js / Python HTTP 桥接脚本），方便用户将非标第三方歌词源在本地转换规范化后再喂给本软件
+- [ ] **配置契约与密钥隔离（`core/lyrics-types` 与 `desktop/src-tauri/src/config_store.rs`）**：
+  - [ ] 在 `CoreConfig` 中向前兼容（`#[serde(default)]`）新增 `LyricsProviderConfig`（内置 `lrclib` 启停与优先级 + 多条 `CustomHttp` 配置：`id`、`displayName`、`enabled`、`priority`、`baseUrl`、可选 `authHeaderName`、`apiKey`、`supportsSearch`）
+  - [ ] 自定义歌词源的 `apiKey` 从 `core-settings.json` 剥离并统一托管至操作系统安全钥匙串（Windows 凭据管理器 / Linux Secret Service），补充序列化与回填单测
+- [ ] **Core 适配器实现（`core/lyrics-core/src/lyrics/`）**：
+  - [ ] 实现 `CustomHttpLyricProvider`，统一经由 `NetClient` 发请求（自动继承全局代理、重试与 `CancellationToken`），严格校验返回 JSON 结构并在格式不合法时返回可读 `CoreError.detail`
+  - [ ] 新增 `LyricsEngine::update_lyrics_providers(...)`（运行时热更新瀑布流顺序无需重启）与 `LyricsEngine::test_lyrics_provider(...)`（发送探测请求校验连通性与数据结构合规性）
+  - [ ] 补充本地 Mock TCP 单测：验证多源优先级回退（如自定义源 P1 404/故障 → LRCLIB P2 → 自定义源 P3）、禁用源跳过与非法结构拦截
+- [ ] **桌面端配置 UI（`MainApp.svelte` → `代理与 AI 服务`）**：
+  - [ ] 新增**歌词供应源管理**卡片：支持增删改查自定义 HTTP 歌词源、开关内置 LRCLIB / 第三方源、上移/下移或拖拽调整优先级顺序，并提供**测试歌词源**一键探活
+
+### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（难度：★★★☆☆ · 预计 3–5 天）
+*已有底座：`ja_annotator` 已内置 `AnnotationSource::UserEdited` 与三层守恒合并逻辑（`UserEdited > LlmRefined > Offline`）；`userdata.db` 当前为 schema v1（仅含 `track_preferences` 与 `manual_lyrics`）。*
+- [ ] **受保护存储库升级（`core/lyrics-core/src/storage/userdata_store.rs`）**：
+  - [ ] 将 `USERDATA_SCHEMA_VERSION` 从 `1` 幂等迁移至 `2`，新增两张受保护表：
+    - `user_annotation_overrides(lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms)`（`PRIMARY KEY (lyric_doc_id, line_index)`）
+    - `user_translation_overrides(lyric_doc_id, target_lang, line_index, text, updated_at_ms)`（`PRIMARY KEY (lyric_doc_id, target_lang, line_index)`）
+  - [ ] 全部用户校正数据严格存放在 `userdata.db` 中，与 `cache.db` 物理隔离，确保「清除缓存」永不抹除用户手工校正记录
+- [ ] **Core 覆盖合并与编辑接口（`core/lyrics-types` 与 `core/lyrics-core`）**：
+  - [ ] 定义 `UserLineEdit` / `UserAnnotationOverride` / `UserTranslationOverride` DTO，在 `LyricsEngine` 暴露 `edit_lyric_line_text`、`save_user_annotation_override`、`save_user_translation_override`、`reset_line_overrides`、`reset_track_overrides`
+  - [ ] **编辑原文**：将当前 `LyricDocument` 派生写入 `manual_lyrics`（L0a），保留原始时间轴并平滑迁移未修改行的用户覆盖，避免改一行错字导致整首歌的已有校正丢失
+  - [ ] **编辑振假名 / 罗马音**：校验分段拼接与原文字符守恒；修改平假名时自动重算对应罗马音（同时允许用户手工覆盖罗马音）；在 `annotate_lyrics` 每次加载时作为最高优先级 `UserEdited` 层合并并广播 `CoreEvent::AnnotationReady`
+  - [ ] **编辑译文**：在 `translate_lyrics` 命中缓存或新拉取时自动将 `user_translation_overrides` 叠加至 `TranslationResult`（即便未开启自动翻译器也能显示用户手工补写的译文）并广播 `CoreEvent::TranslationReady`
+  - [ ] 编写确定性 Core 单元测试，验证 `UserEdited > LlmRefined > Offline` 优先级、清空 `cache.db` 后保留校正以及重置恢复逻辑
+- [ ] **桌面端右键菜单与编辑面板（`desktop/src/windows/main/MainApp.svelte`）**：
+  - [ ] 在「歌词与 AI 精讲」每行歌词上接入右键菜单（`oncontextmenu`）及键盘可达的行内操作按钮：**编辑歌词原文**、**校正振假名与罗马音**、**校正译文**、**恢复该行默认**
+  - [ ] 打造轻量级编辑弹窗/抽屉：内置实时 `<ruby>` 预览、逐分段假名输入框 + 可选罗马音覆盖项，并为已校正行打上轻量 **已校正** 标识（保存后实时同步主窗口与悬浮窗）
+
+### P4 · 多语言学习与中日英互译增强（远期展望 · 难度：★★★★☆ · 预计 4–7 天）
+*已有底座：桌面端界面已支持简中/日/英三语，`CoreConfig.target_lang` 已支持任意目标翻译与精讲语言。*
+- [ ] **智能语种识别与语言对路由（`core/lyrics-core`）**：
+  - [ ] 升级 `detect_language_hint`，精准区分日文（`ja`）、中文（简/繁 `zh`）、英文（`en`）及多语混排歌词
+  - [ ] 新增按源语言配置的翻译路由规则（如 `ja → zh-CN`、`en → zh-CN`、`zh → en`），源语言与目标语言一致时自动跳过冗余翻译
+- [ ] **多语种注音引擎插件化（`core/lyrics-core`）**：
+  - [ ] 将日语注音抽象为通用 `LanguageAnnotator` Trait，便于未来按需扩展中文拼音/粤拼标注或英文音标/短语高亮，并统一复用 `AnnotationResult` 管线与资源包生命周期管理
+- [ ] **分语种 AI 单句精讲 Prompt 模板（`core/lyrics-core/src/llm/explainer.rs`）**：
+  - [ ] 根据 `(source_lang, target_lang)` 覆盖全部 6 组中日英互译方向定制精讲模板（日语输出 JLPT 语法/词性、英语输出 CEFR/习语搭配、中文输出 HSK/成语/语境解析）
+  - [ ] 补充中↔日、日↔英、中↔英方向路由与结构化 JSON 解析回归测试
+- [ ] **桌面端交互**：
+  - [ ] 在设置页提供快捷目标语言与分源语言路由规则配置，支持按曲目语种独立控制注音/罗马音显示
+
+---
+
+## 第三阶段：Android 16+ 客户端 — Kotlin Compose（远期展望 · 难度：★★★★★ · 预计 2–4 周）
+*已有底座：`core/lyrics-ffi` 已导出并验证可生成无报错的 Kotlin 绑定 `lyrics_ffi.kt`，`docs/client-bridge-contract.zh-CN.md` 已冻结 Android 三目录与内存压力回调规范。*
+- [ ] **工程骨架与原生交叉编译链**：
+  - [ ] 初始化 `android/` Gradle + Kotlin + Jetpack Compose 工程（适配 Android 16+ `targetSdk`）
+  - [ ] 搭建 `cargo-ndk` 构建脚本与 GitHub Actions CI，自动化产出 `arm64-v8a` / `x86_64` `liblyrics_ffi.so` 与 `lyrics_ffi.kt`
+- [ ] **系统媒体监听与 Android 16 合规**：
+  - [ ] 实现 `NotificationListenerService` + `MediaSessionManager` 实时媒体播放监听（对齐桌面端多播放器优先级与广告过滤）
+  - [ ] 实现权限引导流（通知使用权、`SYSTEM_ALERT_WINDOW` 悬浮窗权限、电池优化白名单）与 Android 16+ 合规前台服务及通知栏快捷锁/解锁操作
+- [ ] **存储路径、内存托管与原生悬浮窗**：
+  - [ ] 将 `Context.cacheDir` / `Context.filesDir` / `Context.noBackupFilesDir/assets` 注入 `StoragePaths`，并对接 `ComponentCallbacks2.onTrimMemory` → `LyricsEngine::on_memory_pressure()`
+  - [ ] 通过 Android Keystore / EncryptedSharedPreferences 安全托管 API Key
+  - [ ] 实现基于原生 `WindowManager` 的轻量悬浮歌词窗（点击穿透锁、通知栏一键解锁、横竖屏与挖孔安全区适配、外观自定义）
+- [ ] **移动端界面与打包发布**：
+  - [ ] 使用 Jetpack Compose 实现主界面（实时歌词、AI 单句精讲底部抽屉、代理与 AI 配置、资源包管理、自定义歌词导入与行级校正）
+  - [ ] 在 `.github/workflows/release.yml` 中接入签名 APK / AAB 构建发布任务
 
 ---
 
@@ -144,3 +217,4 @@
 | 2026-12-29 | 第二阶段（单实例防多开） | 在 `feat/desktop-single-instance` 将 `tauri-plugin-single-instance` 置于 `desktop/src-tauri/src/lib.rs` 首位插件，二次启动或托盘后台态双击图标时自动唤起并聚焦已有主窗口，杜绝全局快捷键冲突与重复实例。 | 切出 `build/desktop-windows-packaging-v0.2.0` 补齐 Windows 11 NSIS 打包配置、双平台 Release 工作流与文档并升版至 `0.2.0`。 |
 | 2026-12-29 | 第二阶段（Win11 打包 v0.2.0） | 在 `build/desktop-windows-packaging-v0.2.0` 新增 `desktop/src-tauri/tauri.windows.conf.json`（NSIS `currentUser` 免 UAC 安装、中/日/英向导语言、GPLv3 协议与 WebView2 引导）、将桌面端三处版本号严格对齐至 `0.2.0`（`core/` 保持 `0.1.0`）、完善 `.github/workflows/release.yml` 双平台 Release Notes 与 PowerShell 校验命令、同步更新双语 README 与 Windows 规范文档，并在本机实测构建 `LyricsAnywhere_0.2.0_x64-setup.exe`。 | 用户在本机 Windows 11 实装验收 `LyricsAnywhere_0.2.0_x64-setup.exe` 后推送 `v0.2.0` 标签触发双平台正式 Draft Release。 |
 | 2026-12-29 | 第二阶段（NSIS 语言透传） | 在 `fix/desktop-win11-installer-locale-bridge` 新增 NSIS `NSIS_HOOK_POSTINSTALL` 钩子（`packaging/windows/installer-hooks.nsh`）与 `AppState::new` 一次性语言交接消费逻辑，使 Windows 安装向导中所选语言（`en`/`zh-CN`/`ja`）在首次启动时同步应用到主界面与系统托盘；补齐单元测试并重新打包 `LyricsAnywhere_0.2.0_x64-setup.exe`。 | 复测安装包选择 English 启动效果，确认后打标签 `v0.2.0` 发布双平台正式版。 |
+| 2026-12-30 | 第二阶段半（路线图规划） | 拉取 Windows 11 + Linux 双平台正式版 `v0.2.0`（`0bd7889`），将双语 `README(.zh-CN).md` 焕新为带 Emoji 的生动排版并新增面向普通用户的「后续规划（Roadmap / TODO）」板块，同时在 `docs/TODO(.zh-CN).md` 中按实现难易程度与开发周期由易到难拆分 P1 自定义歌词导入 UI、P2 第三方歌词源接入与协议规范、P3 右键人工校正（`userdata.db` v2）、P4 中日英多语言扩展及第三阶段 Android 16+ 开发者详细待办清单（`docs/roadmap-and-readme-update`）。 | 建议优先切出 `feat/desktop-manual-lyrics-import-ui` 落地 P1 自定义歌词导入界面，或启动 P2 `feat/core-desktop-custom-lyrics-providers`。 |
