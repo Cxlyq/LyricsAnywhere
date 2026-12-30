@@ -83,6 +83,24 @@ export interface LyricsSearchCandidate {
   isSynced: boolean;
 }
 
+export interface ManualLyricsSummary {
+  trackFingerprint: string;
+  title?: string;
+  artist?: string;
+  isSynced: boolean;
+  lineCount: number;
+  updatedAtMs: number;
+}
+
+export interface LyricsPreviewResult {
+  isSynced: boolean;
+  lineCount: number;
+  languageHint?: string;
+  detectedTitle?: string;
+  detectedArtist?: string;
+  sampleLines: LyricLine[];
+}
+
 // ============================================================================
 // 3. Japanese Annotation (`ja.rs`)
 // ============================================================================

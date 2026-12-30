@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getDesktopBridge } from "../../bridge/client";
+  import ManualLyricsImportModal from "../../components/ManualLyricsImportModal.svelte";
   import ToastHost, {
     type ToastItem,
     type ToastTone,
@@ -15,6 +16,7 @@
     LlmKind,
     LyricLine,
     LyricsSearchCandidate,
+    ManualLyricsSummary,
     ProxyConfig,
     RomajiStyle,
     TranslatorConfig,
@@ -75,11 +77,13 @@
   let translatorRegion = $state<string>("eastasia");
   let translatorHasKey = $state<boolean>(false);
 
-  // Manual search state
+  // Manual search & custom lyrics import state
   let searchKeyword = $state<string>("");
   let searchCandidates = $state<LyricsSearchCandidate[]>([]);
   let isSearching = $state<boolean>(false);
   let searchAnchorEl = $state<HTMLDivElement | null>(null);
+  let importModalOpen = $state<boolean>(false);
+  let manualLyricsList = $state<ManualLyricsSummary[]>([]);
 
   let playbackStatus = $derived(playbackStore.syncSnapshot?.status ?? "stopped");
   let activeLineIndex = $derived(playbackStore.syncSnapshot?.activeLineIndex);
@@ -264,11 +268,12 @@
         overlayStore.handleDesktopEvent(evt);
       });
 
-      const [bootstrap, settingsView, assetList, stats] = await Promise.all([
+      const [bootstrap, settingsView, assetList, stats, savedManual] = await Promise.all([
         bridge.getBootstrapState(),
         bridge.getCoreSettingsView(),
         bridge.listAssets(),
         bridge.getStorageStats(),
+        bridge.listManualLyrics(),
       ]);
 
       if (!active) return;
@@ -277,6 +282,7 @@
       playbackStore.hydrate(bootstrap);
       assetsStore.setAssets(assetList);
       assetsStore.setStorageStats(stats);
+      manualLyricsList = savedManual;
       hydrateSettingsForm(settingsView);
     })();
 
@@ -517,6 +523,43 @@
     translatorApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
     pushToast(i18n.t("banner.translatorSaved"), "success");
+  }
+
+  async function refreshManualLyricsAndStorage(): Promise<void> {
+    try {
+      const [savedManual, stats] = await Promise.all([
+        bridge.listManualLyrics(),
+        bridge.getStorageStats(),
+      ]);
+      manualLyricsList = savedManual;
+      assetsStore.setStorageStats(stats);
+    } catch {
+      // Non-fatal UI refresh failure.
+    }
+  }
+
+  function handleManualLyricsImported(doc: { lines: LyricLine[] }, importedTitle: string): void {
+    pushToast(
+      i18n.t("banner.manualLyricsImported", {
+        title: importedTitle,
+        count: doc.lines.length,
+      }),
+      "success",
+    );
+    void refreshManualLyricsAndStorage();
+  }
+
+  async function removeManualLyrics(trackFingerprint: string): Promise<void> {
+    try {
+      await bridge.deleteManualLyrics(trackFingerprint);
+      pushToast(i18n.t("banner.manualLyricsDeleted"), "success");
+      await refreshManualLyricsAndStorage();
+    } catch (err) {
+      pushToast(
+        i18n.t("banner.manualLyricsDeleteFailed", { error: i18n.tError(err) }),
+        "error",
+      );
+    }
   }
 
   async function handleClearCache(scope: CacheScope): Promise<void> {
@@ -786,6 +829,9 @@
                         ? i18n.t("common.synced")
                         : i18n.t("common.plain")}
                     </span>
+                    {#if playbackStore.lyrics.sourceProvider === "manual"}
+                      <span class="tag-pill success">{i18n.t("common.manual")}</span>
+                    {/if}
                   {/if}
                 </div>
                 <p class="muted">
@@ -825,6 +871,27 @@
                     {i18n.t("lyrics.refetch")}
                   </button>
                 {/if}
+
+                {#if playbackStore.lyrics?.sourceProvider === "manual"}
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    title={i18n.t("lyrics.revertManualTitle")}
+                    onclick={() =>
+                      playbackStore.lyrics &&
+                      void removeManualLyrics(playbackStore.lyrics.trackFingerprint)}
+                  >
+                    {i18n.t("lyrics.revertManualBtn")}
+                  </button>
+                {/if}
+
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  onclick={() => (importModalOpen = true)}
+                >
+                  {i18n.t("lyrics.importBtn")}
+                </button>
               </div>
             </div>
 
@@ -1659,11 +1726,72 @@
                 </button>
               </div>
             </section>
+
+            <section class="card form-stack">
+              <div class="card-head-row">
+                <h3>{i18n.t("assets.manualLyricsTitle")}</h3>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={() => (importModalOpen = true)}
+                >
+                  {i18n.t("lyrics.importBtn")}
+                </button>
+              </div>
+              <p class="muted">{i18n.t("assets.manualLyricsDesc")}</p>
+              {#if manualLyricsList.length === 0}
+                <p class="muted">{i18n.t("assets.manualLyricsEmpty")}</p>
+              {:else}
+                <div class="manual-lyrics-list">
+                  {#each manualLyricsList as item (item.trackFingerprint)}
+                    <div class="asset-card">
+                      <div class="asset-info">
+                        <strong>
+                          {item.title
+                            ? item.artist
+                              ? `${item.title} — ${item.artist}`
+                              : item.title
+                            : i18n.t("assets.manualLyricsUnknownTrack", {
+                                fp: item.trackFingerprint.slice(0, 10),
+                              })}
+                        </strong>
+                        <div class="action-row">
+                          <span class={["tag-pill", { accent: item.isSynced }]}>
+                            {item.isSynced ? i18n.t("common.synced") : i18n.t("common.plain")}
+                          </span>
+                          <span class="tag-pill">
+                            {i18n.t("assets.manualLyricsLineCount", { count: item.lineCount })}
+                          </span>
+                        </div>
+                      </div>
+                      <div class="asset-actions">
+                        <button
+                          type="button"
+                          class="btn-secondary"
+                          onclick={() => void removeManualLyrics(item.trackFingerprint)}
+                        >
+                          {i18n.t("common.delete")}
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </section>
           </div>
         </div>
       {/if}
     </main>
   </div>
+
+  <ManualLyricsImportModal
+    open={importModalOpen}
+    {bridge}
+    activeTrack={playbackStore.activeTrack}
+    onClose={() => (importModalOpen = false)}
+    onImported={handleManualLyricsImported}
+    onError={(msg) => pushToast(msg, "error")}
+  />
 
   <ToastHost
     items={toasts}
@@ -2715,6 +2843,19 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
+  }
+
+  .card-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .manual-lyrics-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
   }
 
   .stat-box {

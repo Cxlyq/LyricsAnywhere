@@ -11,7 +11,9 @@ import type {
   LineExplanation,
   LlmConnectivityResult,
   LyricDocument,
+  LyricsPreviewResult,
   LyricsSearchCandidate,
+  ManualLyricsSummary,
   StorageStats,
 } from "../types/core";
 import type {
@@ -56,6 +58,11 @@ export function createTauriBridge(): DesktopBridge {
       }),
     importManualLyrics: (track, rawLrc) =>
       invoke<LyricDocument>("import_manual_lyrics", { track, rawLrc }),
+    previewManualLyrics: (rawLrc) =>
+      invoke<LyricsPreviewResult>("preview_manual_lyrics", { rawLrc }),
+    listManualLyrics: () => invoke<ManualLyricsSummary[]>("list_manual_lyrics"),
+    deleteManualLyrics: (trackFingerprint) =>
+      invoke<void>("delete_manual_lyrics", { trackFingerprint }),
 
     explainLine: (request) =>
       invoke<LineExplanation>("explain_line", { request }),

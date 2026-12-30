@@ -13,7 +13,9 @@ import type {
   LlmConnectivityResult,
   LlmProfile,
   LyricDocument,
+  LyricsPreviewResult,
   LyricsSearchCandidate,
+  ManualLyricsSummary,
   ManualSearchQuery,
   NetConfig,
   StorageStats,
@@ -58,6 +60,9 @@ export interface DesktopBridge {
     candidateId: string,
   ): Promise<LyricDocument>;
   importManualLyrics(track: TrackIdentity, rawLrc: string): Promise<LyricDocument>;
+  previewManualLyrics(rawLrc: string): Promise<LyricsPreviewResult>;
+  listManualLyrics(): Promise<ManualLyricsSummary[]>;
+  deleteManualLyrics(trackFingerprint: string): Promise<void>;
 
   explainLine(request: ExplainLineRequest): Promise<LineExplanation>;
   cancelExplain(requestId: string): Promise<void>;

@@ -34,7 +34,7 @@ Ever been vibing to a Japanese track on Spotify wishing you had floating desktop
 
 Here is what we are building next (roughly ordered from nearest releases to long-term milestones — see [docs/TODO.md](docs/TODO.md) for the full developer breakdown):
 
-- [ ] 📄 **Custom Lyrics Import UI**: Import your own `.lrc` / plain-text lyrics directly in the app (with clear song title & artist binding) so niche tracks or fan transcriptions work effortlessly offline.
+- [x] 📄 **Custom Lyrics Import UI**: Import your own `.lrc` / plain-text lyrics directly in the app (with clear song title & artist binding, live parse preview, and Saved Lyrics management) so niche tracks or fan transcriptions work effortlessly offline.
 - [ ] 🔌 **Custom Third-Party Lyrics Providers & Priority Ordering**: Add your own HTTP lyrics APIs, reorder provider priority freely alongside LRCLIB, and follow a clean open adapter spec so you can locally adapt any non-standard source into LyricsAnywhere.
 - [ ] ✏️ **Right-Click Lyric Corrections**: Right-click any lyric line in **Lyrics & AI Explainer** to hand-edit lyric text, Furigana, Romaji, or translations — saved safely in `userdata.db` and prioritized automatically on every future play.
 - [ ] 🌐 **Expanded Multi-Language Learning *(Long-Term)***: Bidirectional **Chinese ↔ Japanese ↔ English** translation, smart source-language routing, and broader language-learning aids beyond Japanese.
@@ -107,16 +107,32 @@ Before making any code changes, every contributor or agent session **must** read
 
 ## 🛠️ Building from Source
 
-```bash
-# 1. Activate Rust toolchain (e.g. rustup or Conda `lyrics-anywhere` env)
-conda activate lyrics-anywhere
+### 1. Prerequisites
+- **Rust toolchain (`>= 1.85`)** with `rustfmt` & `clippy` (choose either standard `rustup` or Conda):
+  - **Option A — `rustup` (Recommended)**:
+    ```bash
+    # Linux / macOS (on Windows, download rustup-init.exe from https://rustup.rs/)
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    source "$HOME/.cargo/env"
+    rustup component add rustfmt clippy
+    ```
+  - **Option B — Conda (`conda-forge`)**:
+    ```bash
+    conda create -n lyrics-anywhere -c conda-forge rust -y
+    conda activate lyrics-anywhere
+    ```
+- **Node.js 22+ LTS & pnpm 12+** (e.g. `corepack enable && corepack prepare pnpm@latest --activate`)
+- **Platform native dependencies**: see [docs/platforms/windows.md](docs/platforms/windows.md) (MSVC Build Tools + WebView2) or [docs/platforms/linux.md](docs/platforms/linux.md) (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `libdbus-1-dev`, `libsecret-1-dev`, etc.).
 
-# 2. Verify Rust Core workspace
+### 2. Verify & Run
+
+```bash
+# 1. Verify Rust Core workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 3. Verify & launch Desktop app (see docs/platforms/windows.md or linux.md for OS libs)
+# 2. Verify & launch Desktop app
 cd desktop
 pnpm install
 pnpm check

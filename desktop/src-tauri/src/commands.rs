@@ -9,8 +9,8 @@ use lyrics_core::LyricsEngine;
 use lyrics_types::{
     AnnotationResult, AnnotatorConfig, AssetDescriptor, CacheScope, CoreError, CoreEvent,
     CoreResult, ErrorCode, ExplainLineRequest, LineExplanation, LlmConnectivityResult, LlmProfile,
-    LyricDocument, LyricsSearchCandidate, ManualSearchQuery, NetConfig, StorageStats,
-    TrackIdentity, TranslationResult, TranslatorConfig,
+    LyricDocument, LyricsPreviewResult, LyricsSearchCandidate, ManualLyricsSummary,
+    ManualSearchQuery, NetConfig, StorageStats, TrackIdentity, TranslationResult, TranslatorConfig,
 };
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
@@ -103,17 +103,68 @@ pub async fn select_lyrics_candidate(
 }
 
 #[tauri::command]
-pub fn import_manual_lyrics(
+pub async fn import_manual_lyrics(
     state: State<'_, AppState>,
     track: TrackIdentity,
     raw_lrc: String,
 ) -> CoreResult<LyricDocument> {
     let doc = state.engine.import_manual_lyrics(&track, &raw_lrc)?;
-    let _ = state.engine.annotate_lyrics(&doc);
-    if state.engine.config()?.active_translator.is_some() {
-        spawn_background_translation(state.engine.clone(), doc.clone(), track);
+    let is_active_track = state
+        .hydration
+        .read()
+        .ok()
+        .and_then(|cache| cache.active_track_fingerprint.clone())
+        .as_deref()
+        == Some(doc.track_fingerprint.as_str());
+
+    if is_active_track {
+        let engine_for_ann = state.engine.clone();
+        let doc_for_ann = doc.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || engine_for_ann.annotate_lyrics(&doc_for_ann)).await;
+        if state.engine.config()?.active_translator.is_some() {
+            spawn_background_translation(state.engine.clone(), doc.clone(), track);
+        }
     }
     Ok(doc)
+}
+
+#[tauri::command]
+pub fn preview_manual_lyrics(
+    state: State<'_, AppState>,
+    raw_lrc: String,
+) -> CoreResult<LyricsPreviewResult> {
+    state.engine.preview_manual_lyrics(&raw_lrc)
+}
+
+#[tauri::command]
+pub fn list_manual_lyrics(state: State<'_, AppState>) -> CoreResult<Vec<ManualLyricsSummary>> {
+    state.engine.list_manual_lyrics()
+}
+
+#[tauri::command]
+pub fn delete_manual_lyrics(
+    state: State<'_, AppState>,
+    track_fingerprint: String,
+) -> CoreResult<()> {
+    state.engine.delete_manual_lyrics(&track_fingerprint)?;
+
+    let active_track = state.hydration.read().ok().and_then(|cache| {
+        if cache.active_track_fingerprint.as_deref() == Some(track_fingerprint.as_str()) {
+            cache.active_track.clone()
+        } else {
+            None
+        }
+    });
+
+    if let Some(track) = active_track {
+        let engine = state.engine.clone();
+        let cancel = engine.current_track_cancel_token();
+        tauri::async_runtime::spawn(async move {
+            engine.run_track_pipeline(&track, &cancel).await;
+        });
+    }
+    Ok(())
 }
 
 #[tauri::command]

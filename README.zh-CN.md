@@ -34,7 +34,7 @@
 
 以下是我们接下来的功能演进方向（大致按由近及远的落地顺序排列，开发者详细任务拆分见 [docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)）：
 
-- [ ] 📄 **用户自定义歌词导入界面**：直接在软件中导入本地 `.lrc` 或纯文本歌词（支持指定清晰的歌名与歌手），冷门曲目与自制歌词也能轻松离线匹配。
+- [x] 📄 **用户自定义歌词导入界面**：直接在软件中导入本地 `.lrc` 或纯文本歌词（支持指定清晰的歌名与歌手、实时解析预览及已导入歌词管理），冷门曲目与自制歌词也能轻松离线匹配。
 - [ ] 🔌 **第三方歌词源接入与优先级排序**：允许自由添加多个自定义第三方歌词 API 并排序检索优先级；同时提供清晰的开放数据结构规范，方便用户将非标准歌词源在本地轻量适配后直接喂给软件。
 - [ ] ✏️ **右键歌词人工校正**：在「歌词与 AI 精讲」列表中右键任意一句歌词，即可手动修正原文、平假名振假名、罗马音或译文；校正结果独立保存在受保护的 `userdata.db` 中，后续播放自动优先命中。
 - [ ] 🌐 **多语言学习与中日英互译增强（远期展望）**：面向更广泛的跨语种听歌场景，支持中文、日文、英文之间的灵活互译与智能源语言适配。
@@ -107,16 +107,32 @@
 
 ## 🛠️ 从源码构建
 
-```bash
-# 1. 激活 Rust 工具链（如 rustup 或本机 Conda `lyrics-anywhere` 环境）
-conda activate lyrics-anywhere
+### 1. 准备开发环境
+- **Rust 工具链（`>= 1.85`）**及 `rustfmt` / `clippy`（以下两种方式任选其一）：
+  - **方式 A — 官方 `rustup`（推荐）**：
+    ```bash
+    # Linux / macOS（Windows 请前往 https://rustup.rs/ 下载 rustup-init.exe）
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    source "$HOME/.cargo/env"
+    rustup component add rustfmt clippy
+    ```
+  - **方式 B — 使用 Conda（`conda-forge`）创建独立环境**：
+    ```bash
+    conda create -n lyrics-anywhere -c conda-forge rust -y
+    conda activate lyrics-anywhere
+    ```
+- **Node.js 22+ LTS 与 pnpm 12+**（可通过 `corepack enable && corepack prepare pnpm@latest --activate` 启用）
+- **平台系统依赖**：Windows 请参考 [docs/platforms/windows.zh-CN.md](docs/platforms/windows.zh-CN.md)（MSVC Build Tools + WebView2），Linux 请参考 [docs/platforms/linux.zh-CN.md](docs/platforms/linux.zh-CN.md)（`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`libdbus-1-dev`、`libsecret-1-dev` 等）。
 
-# 2. 验证 Rust Core 格式化、静态检查与全量测试
+### 2. 检查并运行
+
+```bash
+# 1. 验证 Rust Core 格式化、静态检查与全量测试
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 3. 检查并启动桌面端（系统库依赖详见 docs/platforms/windows.zh-CN.md 或 linux.zh-CN.md）
+# 2. 检查并启动桌面端
 cd desktop
 pnpm install
 pnpm check
