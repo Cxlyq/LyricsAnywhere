@@ -55,6 +55,10 @@
   --la-accent-border-light: rgba(79, 70, 229, 0.28);
   --la-accent-border-dark: rgba(129, 140, 248, 0.36);
 
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #ffffff;
+  --la-accent-gradient-end: #38bdf8;
+
   --la-danger-light: #dc2626;
   --la-danger-dark: #f87171;
 
@@ -95,6 +99,7 @@
   --accent-hover: var(--la-accent-hover-light);
   --accent-soft: var(--la-accent-soft-light);
   --accent-border: var(--la-accent-border-light);
+  --accent-fg: var(--la-accent-fg-light);
 
   --danger: var(--la-danger-light);
   --danger-soft: var(--la-danger-soft-light);
@@ -130,8 +135,9 @@
   --radius-pill: 999px;
 
   /* Layout metrics */
-  --sidebar-width: 236px;
-  --header-height: 56px;
+  --sidebar-width: 204px;
+  --sidebar-collapsed-width: 68px;
+  --header-height: 54px;
 
   /* Motion */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -171,6 +177,7 @@
     --accent-hover: var(--la-accent-hover-dark);
     --accent-soft: var(--la-accent-soft-dark);
     --accent-border: var(--la-accent-border-dark);
+    --accent-fg: var(--la-accent-fg-dark);
     --danger: var(--la-danger-dark);
     --danger-soft: var(--la-danger-soft-dark);
     --success: var(--la-success-dark);
@@ -203,10 +210,96 @@
     --accent-hover: light-dark(var(--la-accent-hover-light), var(--la-accent-hover-dark));
     --accent-soft: light-dark(var(--la-accent-soft-light), var(--la-accent-soft-dark));
     --accent-border: light-dark(var(--la-accent-border-light), var(--la-accent-border-dark));
+    --accent-fg: light-dark(var(--la-accent-fg-light), var(--la-accent-fg-dark));
     --danger: light-dark(var(--la-danger-light), var(--la-danger-dark));
     --danger-soft: light-dark(var(--la-danger-soft-light), var(--la-danger-soft-dark));
     --success: light-dark(var(--la-success-light), var(--la-success-dark));
     --success-soft: light-dark(var(--la-success-soft-light), var(--la-success-soft-dark));
     --scrollbar-thumb: light-dark(var(--la-scrollbar-thumb-light), var(--la-scrollbar-thumb-dark));
   }
+}
+
+/* Curated accent color presets (contrast-tuned for both Light and Dark themes) */
+:root[data-accent="sky"] {
+  --la-accent-light: #0284c7;
+  --la-accent-dark: #38bdf8;
+  --la-accent-hover-light: #0369a1;
+  --la-accent-hover-dark: #7dd3fc;
+  --la-accent-soft-light: rgba(2, 132, 199, 0.11);
+  --la-accent-soft-dark: rgba(56, 189, 248, 0.16);
+  --la-accent-border-light: rgba(2, 132, 199, 0.28);
+  --la-accent-border-dark: rgba(56, 189, 248, 0.36);
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #082f49;
+  --la-accent-gradient-end: #22d3ee;
+}
+
+:root[data-accent="emerald"] {
+  --la-accent-light: #059669;
+  --la-accent-dark: #34d399;
+  --la-accent-hover-light: #047857;
+  --la-accent-hover-dark: #6ee7b7;
+  --la-accent-soft-light: rgba(5, 150, 105, 0.11);
+  --la-accent-soft-dark: rgba(52, 211, 153, 0.16);
+  --la-accent-border-light: rgba(5, 150, 105, 0.28);
+  --la-accent-border-dark: rgba(52, 211, 153, 0.36);
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #052e16;
+  --la-accent-gradient-end: #2dd4bf;
+}
+
+:root[data-accent="teal"] {
+  --la-accent-light: #0d9488;
+  --la-accent-dark: #2dd4bf;
+  --la-accent-hover-light: #0f766e;
+  --la-accent-hover-dark: #5eead4;
+  --la-accent-soft-light: rgba(13, 148, 136, 0.11);
+  --la-accent-soft-dark: rgba(45, 212, 191, 0.16);
+  --la-accent-border-light: rgba(13, 148, 136, 0.28);
+  --la-accent-border-dark: rgba(45, 212, 191, 0.36);
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #042f2e;
+  --la-accent-gradient-end: #38bdf8;
+}
+
+:root[data-accent="rose"] {
+  --la-accent-light: #e11d48;
+  --la-accent-dark: #fb7185;
+  --la-accent-hover-light: #be123c;
+  --la-accent-hover-dark: #fda4af;
+  --la-accent-soft-light: rgba(225, 29, 72, 0.1);
+  --la-accent-soft-dark: rgba(251, 113, 133, 0.16);
+  --la-accent-border-light: rgba(225, 29, 72, 0.28);
+  --la-accent-border-dark: rgba(251, 113, 133, 0.36);
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #4c0519;
+  --la-accent-gradient-end: #f472b6;
+}
+
+:root[data-accent="amber"] {
+  --la-accent-light: #d97706;
+  --la-accent-dark: #fbbf24;
+  --la-accent-hover-light: #b45309;
+  --la-accent-hover-dark: #fcd34d;
+  --la-accent-soft-light: rgba(217, 119, 6, 0.11);
+  --la-accent-soft-dark: rgba(251, 191, 36, 0.16);
+  --la-accent-border-light: rgba(217, 119, 6, 0.3);
+  --la-accent-border-dark: rgba(251, 191, 36, 0.36);
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #451a03;
+  --la-accent-gradient-end: #fb923c;
+}
+
+:root[data-accent="graphite"] {
+  --la-accent-light: #334155;
+  --la-accent-dark: #cbd5e1;
+  --la-accent-hover-light: #1e293b;
+  --la-accent-hover-dark: #e2e8f0;
+  --la-accent-soft-light: rgba(51, 65, 85, 0.1);
+  --la-accent-soft-dark: rgba(203, 213, 225, 0.15);
+  --la-accent-border-light: rgba(51, 65, 85, 0.28);
+  --la-accent-border-dark: rgba(203, 213, 225, 0.32);
+  --la-accent-fg-light: #ffffff;
+  --la-accent-fg-dark: #0f172a;
+  --la-accent-gradient-end: #94a3b8;
 }

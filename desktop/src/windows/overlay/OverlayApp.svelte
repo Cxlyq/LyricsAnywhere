@@ -400,12 +400,12 @@
   }
 
   .capsule-btn.accent {
-    background: rgba(99, 102, 241, 0.36);
-    border-color: rgba(129, 140, 248, 0.55);
+    background: color-mix(in srgb, var(--la-accent-dark, #818cf8) 38%, transparent);
+    border-color: color-mix(in srgb, var(--la-accent-dark, #818cf8) 58%, transparent);
   }
 
   .capsule-btn.accent:hover {
-    background: rgba(99, 102, 241, 0.58);
+    background: color-mix(in srgb, var(--la-accent-dark, #818cf8) 58%, transparent);
   }
 
   .lyrics-stage {
@@ -430,7 +430,11 @@
   .progress-fill {
     height: 100%;
     width: var(--line-progress, 0%);
-    background: linear-gradient(90deg, #818cf8, #38bdf8);
+    background: linear-gradient(
+      90deg,
+      var(--la-accent-dark, #818cf8),
+      var(--la-accent-gradient-end, #38bdf8)
+    );
     border-radius: 999px;
     transition: width 55ms linear;
   }

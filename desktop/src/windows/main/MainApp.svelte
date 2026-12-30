@@ -11,7 +11,11 @@
   import { i18n } from "../../i18n/index.svelte";
   import { assetsStore } from "../../state/assets.svelte";
   import { explainerStore } from "../../state/explainer.svelte";
-  import { applyThemeMode, overlayStore } from "../../state/overlay.svelte";
+  import {
+    applyAccentColor,
+    applyThemeMode,
+    overlayStore,
+  } from "../../state/overlay.svelte";
   import { playbackStore } from "../../state/playback.svelte";
   import type {
     CacheScope,
@@ -27,6 +31,7 @@
     TranslatorConfig,
   } from "../../types/core";
   import type {
+    AccentColor,
     CloseBehavior,
     CoreSettingsView,
     DesktopUiSettings,
@@ -36,6 +41,27 @@
 
   type TabId = "lyrics" | "appearance" | "network" | "assets";
   type TranslatorMode = "none" | "llmBatch" | "azure" | "google" | "deepL";
+
+  const ACCENT_PRESETS: readonly {
+    id: AccentColor;
+    swatch: string;
+    labelKey:
+      | "appearance.accent.indigo"
+      | "appearance.accent.sky"
+      | "appearance.accent.emerald"
+      | "appearance.accent.teal"
+      | "appearance.accent.rose"
+      | "appearance.accent.amber"
+      | "appearance.accent.graphite";
+  }[] = [
+    { id: "indigo", swatch: "#4f46e5", labelKey: "appearance.accent.indigo" },
+    { id: "sky", swatch: "#0284c7", labelKey: "appearance.accent.sky" },
+    { id: "emerald", swatch: "#059669", labelKey: "appearance.accent.emerald" },
+    { id: "teal", swatch: "#0d9488", labelKey: "appearance.accent.teal" },
+    { id: "rose", swatch: "#e11d48", labelKey: "appearance.accent.rose" },
+    { id: "amber", swatch: "#d97706", labelKey: "appearance.accent.amber" },
+    { id: "graphite", swatch: "#475569", labelKey: "appearance.accent.graphite" },
+  ];
 
   const bridge = getDesktopBridge();
 
@@ -131,6 +157,7 @@
 
   let playbackStatus = $derived(playbackStore.syncSnapshot?.status ?? "stopped");
   let activeLineIndex = $derived(playbackStore.syncSnapshot?.activeLineIndex);
+  let sidebarCollapsed = $derived(Boolean(overlayStore.uiSettings.sidebarCollapsed));
   let explanationHasStructured = $derived(
     Boolean(
       explainerStore.explanation &&
@@ -492,7 +519,14 @@
     if (patch.themeMode) {
       applyThemeMode(patch.themeMode);
     }
+    if (patch.accentColor) {
+      applyAccentColor(patch.accentColor);
+    }
     await bridge.updateUiSettings(next);
+  }
+
+  function toggleSidebar(): void {
+    void saveUiPatch({ sidebarCollapsed: !sidebarCollapsed });
   }
 
   async function buildCurrentNetConfig() {
@@ -600,7 +634,6 @@
       llmProbeTone = "ok";
       llmProbeMsg = i18n.t("network.llmConnected", {
         ms: result.latencyMs,
-        reply: result.replyPreview,
       });
     } catch (err) {
       llmProbeTone = "err";
@@ -777,12 +810,7 @@
     try {
       const res = await bridge.testLyricsProvider(toLyricsProviderConfig(item, index));
       const msg = res.matched
-        ? i18n.t("network.lyricsSourcesTestMatched", {
-            ms: res.latencyMs,
-            count: res.lineCount,
-            mode: res.isSynced ? i18n.t("common.synced") : i18n.t("common.plain"),
-            sample: res.sampleLine ?? "",
-          })
+        ? i18n.t("network.lyricsSourcesTestMatched", { ms: res.latencyMs })
         : i18n.t("network.lyricsSourcesTestNoMatch", { ms: res.latencyMs });
       providerProbeStatus = {
         ...providerProbeStatus,
@@ -954,8 +982,8 @@
   }
 </script>
 
-<div class="app-shell">
-  <!-- Fixed Left Navigation Sidebar (collapses to 68px Icon Rail on narrow viewports) -->
+<div class={["app-shell", { "sidebar-collapsed": sidebarCollapsed }]}>
+  <!-- Fixed Left Navigation Sidebar (manually collapsible or auto-collapses on narrow viewports) -->
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
@@ -970,9 +998,6 @@
       </div>
       <div class="brand-copy">
         <h1>{i18n.t("app.name")}</h1>
-        <span class="env-pill">
-          {overlayStore.capabilities.platform.toUpperCase()} · {bridge.isMock ? "MOCK" : "TAURI"}
-        </span>
       </div>
     </div>
 
@@ -1157,6 +1182,27 @@
   <div class="workspace-col">
     <header class="topbar">
       <div class="topbar-title-group">
+        <button
+          type="button"
+          class="sidebar-toggle-btn"
+          title={sidebarCollapsed ? i18n.t("sidebar.expand") : i18n.t("sidebar.collapse")}
+          aria-label={sidebarCollapsed ? i18n.t("sidebar.expand") : i18n.t("sidebar.collapse")}
+          aria-expanded={!sidebarCollapsed}
+          onclick={toggleSidebar}
+        >
+          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" aria-hidden="true">
+            <rect
+              x="2.8"
+              y="3.8"
+              width="14.4"
+              height="12.4"
+              rx="2.4"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
+            <path d="M7.5 4v12" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+        </button>
         <h2 class="page-title">{currentTabTitle}</h2>
       </div>
 
@@ -1185,7 +1231,7 @@
         <section class="split-view">
           <!-- Left Pane: Track Controls + Independent Scrollable Lyric Stream -->
           <div class="pane lyrics-pane">
-            <div class="pane-head">
+            <div class="pane-head lyrics-pane-head">
               <div class="track-meta">
                 <div class="track-title-row">
                   <h3>{playbackStore.activeTrack?.title ?? i18n.t("lyrics.noActiveTrack")}</h3>
@@ -1228,36 +1274,15 @@
                   </button>
                 </div>
 
-                {#if playbackStore.activeTrack}
+                {#if !playbackStore.activeTrack}
                   <button
                     type="button"
                     class="btn-ghost"
-                    onclick={() => void bridge.refetchLyrics(true)}
+                    onclick={() => (importModalOpen = true)}
                   >
-                    {i18n.t("lyrics.refetch")}
+                    {i18n.t("lyrics.importBtn")}
                   </button>
                 {/if}
-
-                {#if playbackStore.lyrics?.sourceProvider === "manual"}
-                  <button
-                    type="button"
-                    class="btn-ghost"
-                    title={i18n.t("lyrics.revertManualTitle")}
-                    onclick={() =>
-                      playbackStore.lyrics &&
-                      void removeManualLyrics(playbackStore.lyrics.trackFingerprint)}
-                  >
-                    {i18n.t("lyrics.revertManualBtn")}
-                  </button>
-                {/if}
-
-                <button
-                  type="button"
-                  class="btn-ghost"
-                  onclick={() => (importModalOpen = true)}
-                >
-                  {i18n.t("lyrics.importBtn")}
-                </button>
               </div>
             </div>
 
@@ -1274,11 +1299,37 @@
                   />
                   <button
                     type="button"
-                    class="btn-secondary"
+                    class="btn-secondary compact-btn"
                     disabled={isSearching}
                     onclick={() => void runManualSearch()}
                   >
                     {isSearching ? i18n.t("common.searching") : i18n.t("common.search")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-ghost compact-btn"
+                    onclick={() => void bridge.refetchLyrics(true)}
+                  >
+                    {i18n.t("lyrics.refetch")}
+                  </button>
+                  {#if playbackStore.lyrics?.sourceProvider === "manual"}
+                    <button
+                      type="button"
+                      class="btn-ghost compact-btn"
+                      title={i18n.t("lyrics.revertManualTitle")}
+                      onclick={() =>
+                        playbackStore.lyrics &&
+                        void removeManualLyrics(playbackStore.lyrics.trackFingerprint)}
+                    >
+                      {i18n.t("lyrics.revertManualBtn")}
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    class="btn-ghost compact-btn"
+                    onclick={() => (importModalOpen = true)}
+                  >
+                    {i18n.t("lyrics.importBtn")}
                   </button>
                 </div>
 
@@ -1570,6 +1621,33 @@
                 </div>
               </div>
 
+              <div class="field">
+                <span class="field-label">{i18n.t("appearance.accentColor")}</span>
+                <div
+                  class="accent-swatch-row"
+                  role="radiogroup"
+                  aria-label={i18n.t("appearance.accentColor")}
+                >
+                  {#each ACCENT_PRESETS as preset (preset.id)}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={(overlayStore.uiSettings.accentColor ?? "indigo") === preset.id}
+                      class={[
+                        "accent-swatch-btn",
+                        { active: (overlayStore.uiSettings.accentColor ?? "indigo") === preset.id },
+                      ]}
+                      title={i18n.t(preset.labelKey)}
+                      aria-label={i18n.t(preset.labelKey)}
+                      onclick={() => void saveUiPatch({ accentColor: preset.id })}
+                    >
+                      <span class="accent-dot" style:background-color={preset.swatch}></span>
+                      <span class="accent-name">{i18n.t(preset.labelKey)}</span>
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
               <label class="field">
                 <span class="field-label">{i18n.t("appearance.uiLanguage")}</span>
                 <select
@@ -1584,7 +1662,6 @@
                   <option value="ja">{i18n.t("appearance.uiLanguage.ja")}</option>
                   <option value="en">{i18n.t("appearance.uiLanguage.en")}</option>
                 </select>
-                <span class="muted">{i18n.t("appearance.uiLanguageHint")}</span>
               </label>
 
               <label class="field">
@@ -1740,7 +1817,6 @@
                   <input type="text" bind:value={proxyHost} placeholder="127.0.0.1" />
                   <input type="number" bind:value={proxyPort} min="1" max="65535" />
                 </div>
-                <p class="muted">{i18n.t("network.proxyTip")}</p>
               {/if}
 
               <div class="action-row">
@@ -1777,7 +1853,6 @@
                   {i18n.t("network.lyricsSourcesAddBtn")}
                 </button>
               </div>
-              <p class="muted">{i18n.t("network.lyricsSourcesDesc")}</p>
 
               <div class="provider-list">
                 {#each lyricsProvidersDraft as item, idx (item.id)}
@@ -2089,7 +2164,6 @@
           <div class="settings-column">
             <section class="card form-stack">
               <h3>{i18n.t("assets.autoTitle")}</h3>
-              <p class="muted">{i18n.t("assets.autoDesc")}</p>
               <label class="toggle-row">
                 <span>{i18n.t("assets.autoLoadToggle")}</span>
                 <input
@@ -2308,7 +2382,6 @@
                   {i18n.t("lyrics.importBtn")}
                 </button>
               </div>
-              <p class="muted">{i18n.t("assets.manualLyricsDesc")}</p>
               {#if manualLyricsList.length === 0}
                 <p class="muted">{i18n.t("assets.manualLyricsEmpty")}</p>
               {:else}
@@ -2460,6 +2533,32 @@
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
     background: var(--surface-canvas);
     color: var(--text-primary);
+    transition: grid-template-columns var(--dur-medium) var(--ease-standard);
+  }
+
+  .app-shell.sidebar-collapsed {
+    grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
+  }
+
+  .app-shell.sidebar-collapsed .sidebar {
+    padding: var(--space-3) var(--space-2);
+    align-items: center;
+  }
+
+  .app-shell.sidebar-collapsed .brand {
+    justify-content: center;
+    padding: var(--space-1);
+  }
+
+  .app-shell.sidebar-collapsed .brand-copy,
+  .app-shell.sidebar-collapsed .nav-label {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed .nav-item,
+  .app-shell.sidebar-collapsed .dock-btn {
+    justify-content: center;
+    padding: 0.62rem;
   }
 
   /* Fixed Sidebar */
@@ -2473,6 +2572,7 @@
     flex-direction: column;
     gap: var(--space-4);
     user-select: none;
+    overflow: hidden;
   }
 
   .brand {
@@ -2486,8 +2586,12 @@
     width: 34px;
     height: 34px;
     border-radius: 10px;
-    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 68%, #38bdf8));
-    color: #ffffff;
+    background: linear-gradient(
+      135deg,
+      var(--accent),
+      color-mix(in srgb, var(--accent) 68%, var(--la-accent-gradient-end, #38bdf8))
+    );
+    color: var(--accent-fg, #ffffff);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2504,19 +2608,12 @@
 
   .brand-copy h1 {
     margin: 0;
-    font-size: 0.98rem;
+    font-size: 0.96rem;
     font-weight: 700;
     letter-spacing: -0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .env-pill {
-    font-size: 0.65rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--text-tertiary);
   }
 
   .nav-list {
@@ -2640,14 +2737,43 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
-    padding: 0 var(--space-5);
+    padding: 0 var(--space-4);
     border-bottom: 1px solid var(--border-hairline);
     background: var(--surface-card);
   }
 
+  .topbar-title-group {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .sidebar-toggle-btn {
+    width: 30px;
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .sidebar-toggle-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
   .page-title {
     margin: 0;
-    font-size: 1rem;
+    font-size: 0.98rem;
     font-weight: 650;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -2804,16 +2930,32 @@
     z-index: 20;
   }
 
+  .lyrics-pane-head {
+    flex-wrap: nowrap;
+    padding: var(--space-2) var(--space-4);
+  }
+
   .search-bar {
     display: flex;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
+    align-items: center;
+    gap: 6px;
+    padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--border-hairline);
   }
 
   .search-bar input {
     flex: 1;
     min-width: 0;
+    min-height: 32px;
+    padding: 0.34rem 0.62rem;
+    font-size: 0.82rem;
+  }
+
+  .compact-btn {
+    padding: 0.34rem 0.66rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .candidate-popover {
@@ -3419,6 +3561,54 @@
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   }
 
+  .accent-swatch-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .accent-swatch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0.36rem 0.68rem;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-subtle);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 550;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .accent-swatch-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  .accent-swatch-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .accent-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  }
+
+  .accent-name {
+    white-space: nowrap;
+  }
+
   .toggle-group {
     display: flex;
     flex-direction: column;
@@ -3478,7 +3668,7 @@
   .btn-primary {
     border: 1px solid transparent;
     background: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg, #ffffff);
   }
 
   .btn-primary:hover {
@@ -3712,7 +3902,8 @@
     }
 
     .brand-copy,
-    .nav-label {
+    .nav-label,
+    .sidebar-toggle-btn {
       display: none;
     }
 

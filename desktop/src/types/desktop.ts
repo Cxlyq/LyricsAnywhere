@@ -31,6 +31,14 @@ export interface DesktopCapabilities {
 export type CloseBehavior = "hideToTray" | "quit";
 export type UiLocalePreference = "system" | "zh-CN" | "ja" | "en";
 export type ThemeMode = "system" | "light" | "dark";
+export type AccentColor =
+  | "indigo"
+  | "sky"
+  | "emerald"
+  | "teal"
+  | "rose"
+  | "amber"
+  | "graphite";
 
 export interface DesktopUiSettings {
   showFurigana: boolean;
@@ -50,6 +58,8 @@ export interface DesktopUiSettings {
   closeBehavior: CloseBehavior;
   uiLocale: UiLocalePreference;
   themeMode: ThemeMode;
+  accentColor: AccentColor;
+  sidebarCollapsed: boolean;
   ignoredMediaApps: string[];
 }
 
@@ -153,5 +163,7 @@ export const DEFAULT_UI_SETTINGS: DesktopUiSettings = {
   closeBehavior: "hideToTray",
   uiLocale: "system",
   themeMode: "system",
+  accentColor: "indigo",
+  sidebarCollapsed: false,
   ignoredMediaApps: [],
 };

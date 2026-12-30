@@ -34,10 +34,19 @@ All colors are defined as semantic CSS custom properties in `desktop/src/styles/
 | `--text-primary` | Headings, active lyrics, primary labels | `#0f172a` | `#f1f5f9` |
 | `--text-secondary` | Descriptions, translations, hints | `#475569` | `#94a3b8` |
 | `--text-tertiary` | Metadata, timestamps, subtle badges | `#64748b` | `#64748b` |
-| `--accent` | Primary actions, active nav & lyric focus | `#4f46e5` | `#818cf8` |
+| `--accent` | Primary actions, active nav & lyric focus (default Indigo; 7 presets) | `#4f46e5` | `#818cf8` |
 | `--accent-soft` | Tinted active backgrounds | `rgba(79, 70, 229, 0.10)` | `rgba(129, 140, 248, 0.16)` |
+| `--accent-fg` | High-contrast ink on `--accent` primary buttons | `#ffffff` | `#ffffff` (`#0f172a` for light accents) |
 | `--danger` | Destructive & Quit actions | `#dc2626` | `#f87171` |
 | `--success` | Connected / Playing / Active in RAM | `#16a34a` | `#4ade80` |
+
+### Accent Color Presets (`data-accent` on `<html>`)
+Users can choose from **7 contrast-verified accent palettes** in **Appearance** (`indigo`, `sky`, `emerald`, `teal`, `rose`, `amber`, `graphite`), mirrored to `localStorage` for zero-FOUC startup and synced live across both the Main window and the Floating Overlay progress bar / capsule.
+
+### Minimalist Copy & Signal-to-Noise Discipline
+- Navigation and topbar headings stay concise (one-word English labels: **Lyrics / Appearance / Services / Storage**; compact 2-character Chinese and concise Japanese equivalents).
+- Action buttons inherit context from their card (`Save`, `Test`, `Apply`) rather than repeating card titles; connectivity tests report clean status + latency (`Connected (1656 ms)`) on success and full diagnostics only on failure.
+- Avoid multi-sentence inline instruction blocks when the controls themselves are self-explanatory.
 
 ### Contrast & Accessibility Floor
 - Normal text: **≥ 4.5:1** contrast against its surface (WCAG AA).
@@ -65,16 +74,18 @@ All colors are defined as semantic CSS custom properties in `desktop/src/styles/
 
 ### 4.1 Fixed-Viewport App Shell (`MainApp.svelte`)
 - Outer container: `height: 100dvh; overflow: hidden; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr);`.
-- **Sidebar (`236px`)**: Fixed height with pinned brand header, middle navigation items, and bottom quick-action cluster (Overlay Lock, Overlay Show/Hide, Quit).
-  - Below `760px` viewport width, the sidebar automatically compacts into a **68px icon rail** (`aria-label` + `title` tooltips preserved) so main content stays generous.
-- **Workspace Column**: Fixed top context header (`56px`) + scrollable workspace body (`min-height: 0; overflow: hidden` for split panes or `overflow-y: auto` for settings tabs).
+- **Collapsible Sidebar (`204px` ↔ `68px` Icon Rail)**: Fixed height with pinned brand mark, 4 concise navigation items, and bottom quick-action cluster (`Lock`, `Hide`, `Quit`).
+  - Users can manually toggle the sidebar at any window width via the topbar collapse button (persisted as `sidebarCollapsed` in `ui-settings.json`); when collapsed, only the app logo, navigation icons, and footer icons remain visible (`aria-label` + `title` tooltips preserved).
+  - Below `760px` viewport width, the sidebar also compacts automatically into the 68px icon rail.
+- **Workspace Column**: Fixed top context header (`54px`) + scrollable workspace body (`min-height: 0; overflow: hidden` for split panes or `overflow-y: auto` for settings tabs).
 - **Lyrics & AI Explainer Split View**:
   - Uses a CSS `@container (max-width: 780px)` query on the workspace container.
   - Wide (`> 780px`): 2-column side-by-side layout (`minmax(0, 1.15fr) minmax(0, 0.85fr)`), **each panel with its own independent internal scroll area** so scrolling lyrics never moves the AI Explainer or sidebar.
   - Active lyric line automatically centers smoothly inside the lyrics scroll area (`scrollIntoView({ behavior: "smooth", block: "center" })`) while respecting user manual scrolling.
   - Narrow (`<= 780px`): Cleanly stacks vertically with a scrollable container.
 
-### 4.2 Floating Controls & Toasts
+### 4.2 Floating Controls, Draggable Dialogs & Toasts
+- **Draggable Centered Sub-Window Dialogs (`ManualLyricsImportModal.svelte`, `LineCorrectionModal.svelte`)**: Native `<dialog>` opened via `showModal()` with explicit `margin: auto` (restoring viewport centering against Tailwind Preflight), a pointer-captured draggable header bar with viewport clamping and double-click re-centering, `overscroll-behavior: contain`, and WebKitGTK light-dismiss fallback.
 - **Floating Offset Pill**: Compact pill control (`-0.2s` | `0ms` | `+0.2s`) docked cleanly in the panel header / overlay capsule.
 - **Toast Host (`ToastHost.svelte`)**: Fixed bottom-right stack using native `popover="manual"` (with accessible `role="region"` and `aria-live="polite"`), pause-on-hover/focus auto-dismiss, and explicit Dismiss button.
 
