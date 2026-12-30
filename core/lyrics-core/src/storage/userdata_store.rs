@@ -9,11 +9,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use lyrics_types::{CoreError, CoreResult, ErrorCode, LyricDocument, ManualLyricsSummary};
+use lyrics_types::{
+    CoreError, CoreResult, ErrorCode, LyricDocument, ManualLyricsSummary, RubySegment,
+    UserAnnotationOverride, UserTranslationOverride,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 
 const USERDATA_DB_FILENAME: &str = "userdata.db";
-const USERDATA_SCHEMA_VERSION: i32 = 2;
+const USERDATA_SCHEMA_VERSION: i32 = 3;
 
 /// Per-track persistent user preferences stored inside `userdata.db`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,8 +65,11 @@ impl UserDataStore {
         if current_version < 1 {
             migrate_v1(&conn)?;
         }
-        if current_version < USERDATA_SCHEMA_VERSION {
+        if current_version < 2 {
             migrate_v2(&conn)?;
+        }
+        if current_version < USERDATA_SCHEMA_VERSION {
+            migrate_v3(&conn)?;
         }
 
         Ok(Self {
@@ -256,6 +262,230 @@ impl UserDataStore {
         Ok(())
     }
 
+    /// Retrieves all user-edited Furigana/Romaji overrides for `lyric_doc_id`.
+    pub fn get_user_annotation_overrides(
+        &self,
+        lyric_doc_id: &str,
+    ) -> CoreResult<Vec<UserAnnotationOverride>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT line_index, segments_json, full_romaji
+                 FROM user_annotation_overrides
+                 WHERE lyric_doc_id = ?1
+                 ORDER BY line_index ASC",
+            )
+            .map_err(map_sqlite_err)?;
+
+        let rows = stmt
+            .query_map(params![lyric_doc_id], |row| {
+                let line_idx: i64 = row.get(0)?;
+                let segs_json: String = row.get(1)?;
+                let full_romaji: Option<String> = row.get(2)?;
+                Ok((line_idx, segs_json, full_romaji))
+            })
+            .map_err(map_sqlite_err)?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (line_idx, segs_json, full_romaji) = row.map_err(map_sqlite_err)?;
+            let segments: Vec<RubySegment> = serde_json::from_str(&segs_json).map_err(|err| {
+                CoreError::new(
+                    ErrorCode::StorageError,
+                    "Failed to deserialize user annotation override from userdata.db",
+                )
+                .with_detail(err.to_string())
+            })?;
+            out.push(UserAnnotationOverride {
+                lyric_doc_id: lyric_doc_id.to_string(),
+                line_index: u32::try_from(line_idx.max(0)).unwrap_or(0),
+                segments,
+                full_romaji,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Persists a user-edited Furigana/Romaji override in `userdata.db`.
+    pub fn put_user_annotation_override(&self, item: &UserAnnotationOverride) -> CoreResult<()> {
+        let segs_json = serde_json::to_string(&item.segments).map_err(|err| {
+            CoreError::new(
+                ErrorCode::StorageError,
+                "Failed to serialize user annotation override",
+            )
+            .with_detail(err.to_string())
+        })?;
+        let full_romaji = item
+            .full_romaji
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let now = now_epoch_ms();
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO user_annotation_overrides (
+                lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(lyric_doc_id, line_index) DO UPDATE SET
+                segments_json = excluded.segments_json,
+                full_romaji = excluded.full_romaji,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                item.lyric_doc_id,
+                i64::from(item.line_index),
+                segs_json,
+                full_romaji,
+                now
+            ],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    /// Removes a user-edited Furigana/Romaji override for a single line.
+    pub fn delete_user_annotation_override(
+        &self,
+        lyric_doc_id: &str,
+        line_index: u32,
+    ) -> CoreResult<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM user_annotation_overrides
+             WHERE lyric_doc_id = ?1 AND line_index = ?2",
+            params![lyric_doc_id, i64::from(line_index)],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    /// Retrieves all user-edited translation overrides for `(lyric_doc_id, target_lang)`.
+    pub fn get_user_translation_overrides(
+        &self,
+        lyric_doc_id: &str,
+        target_lang: &str,
+    ) -> CoreResult<Vec<UserTranslationOverride>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT line_index, text
+                 FROM user_translation_overrides
+                 WHERE lyric_doc_id = ?1 AND target_lang = ?2
+                 ORDER BY line_index ASC",
+            )
+            .map_err(map_sqlite_err)?;
+
+        let rows = stmt
+            .query_map(params![lyric_doc_id, target_lang], |row| {
+                let line_idx: i64 = row.get(0)?;
+                let text: String = row.get(1)?;
+                Ok((line_idx, text))
+            })
+            .map_err(map_sqlite_err)?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (line_idx, text) = row.map_err(map_sqlite_err)?;
+            out.push(UserTranslationOverride {
+                lyric_doc_id: lyric_doc_id.to_string(),
+                target_lang: target_lang.to_string(),
+                line_index: u32::try_from(line_idx.max(0)).unwrap_or(0),
+                text,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Persists a user-edited line translation override in `userdata.db`.
+    pub fn put_user_translation_override(&self, item: &UserTranslationOverride) -> CoreResult<()> {
+        let now = now_epoch_ms();
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO user_translation_overrides (
+                lyric_doc_id, target_lang, line_index, text, updated_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(lyric_doc_id, target_lang, line_index) DO UPDATE SET
+                text = excluded.text,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                item.lyric_doc_id,
+                item.target_lang,
+                i64::from(item.line_index),
+                item.text,
+                now
+            ],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    /// Removes a user-edited line translation override for a single line.
+    pub fn delete_user_translation_override(
+        &self,
+        lyric_doc_id: &str,
+        target_lang: &str,
+        line_index: u32,
+    ) -> CoreResult<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM user_translation_overrides
+             WHERE lyric_doc_id = ?1 AND target_lang = ?2 AND line_index = ?3",
+            params![lyric_doc_id, target_lang, i64::from(line_index)],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    /// Copies untouched user annotation & translation overrides when a lyric document is forked
+    /// to a new content hash (e.g. after editing the text of one line), optionally skipping
+    /// `skip_annotation_line` whose text changed.
+    pub fn copy_overrides_to_doc(
+        &self,
+        old_doc_id: &str,
+        new_doc_id: &str,
+        skip_annotation_line: Option<u32>,
+    ) -> CoreResult<()> {
+        if old_doc_id == new_doc_id {
+            return Ok(());
+        }
+        let now = now_epoch_ms();
+        let conn = self.lock_conn()?;
+        if let Some(skip_idx) = skip_annotation_line {
+            conn.execute(
+                "INSERT OR IGNORE INTO user_annotation_overrides (
+                    lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms
+                 )
+                 SELECT ?2, line_index, segments_json, full_romaji, ?3
+                 FROM user_annotation_overrides
+                 WHERE lyric_doc_id = ?1 AND line_index != ?4",
+                params![old_doc_id, new_doc_id, now, i64::from(skip_idx)],
+            )
+            .map_err(map_sqlite_err)?;
+        } else {
+            conn.execute(
+                "INSERT OR IGNORE INTO user_annotation_overrides (
+                    lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms
+                 )
+                 SELECT ?2, line_index, segments_json, full_romaji, ?3
+                 FROM user_annotation_overrides
+                 WHERE lyric_doc_id = ?1",
+                params![old_doc_id, new_doc_id, now],
+            )
+            .map_err(map_sqlite_err)?;
+        }
+
+        conn.execute(
+            "INSERT OR IGNORE INTO user_translation_overrides (
+                lyric_doc_id, target_lang, line_index, text, updated_at_ms
+             )
+             SELECT ?2, target_lang, line_index, text, ?3
+             FROM user_translation_overrides
+             WHERE lyric_doc_id = ?1",
+            params![old_doc_id, new_doc_id, now],
+        )
+        .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
     fn lock_conn(&self) -> CoreResult<std::sync::MutexGuard<'_, Connection>> {
         self.conn
             .lock()
@@ -311,6 +541,34 @@ fn migrate_v2(conn: &Connection) -> CoreResult<()> {
     }
     conn.execute_batch("PRAGMA user_version = 2; COMMIT;")
         .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+fn migrate_v3(conn: &Connection) -> CoreResult<()> {
+    conn.execute_batch(
+        "BEGIN;
+         CREATE TABLE IF NOT EXISTS user_annotation_overrides (
+             lyric_doc_id TEXT NOT NULL,
+             line_index INTEGER NOT NULL,
+             segments_json TEXT NOT NULL,
+             full_romaji TEXT,
+             updated_at_ms INTEGER NOT NULL,
+             PRIMARY KEY (lyric_doc_id, line_index)
+         );
+
+         CREATE TABLE IF NOT EXISTS user_translation_overrides (
+             lyric_doc_id TEXT NOT NULL,
+             target_lang TEXT NOT NULL,
+             line_index INTEGER NOT NULL,
+             text TEXT NOT NULL,
+             updated_at_ms INTEGER NOT NULL,
+             PRIMARY KEY (lyric_doc_id, target_lang, line_index)
+         );
+
+         PRAGMA user_version = 3;
+         COMMIT;",
+    )
+    .map_err(map_sqlite_err)?;
     Ok(())
 }
 

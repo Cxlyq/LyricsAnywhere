@@ -1,5 +1,8 @@
 <script lang="ts">
   import { getDesktopBridge } from "../../bridge/client";
+  import LineCorrectionModal, {
+    type CorrectionFocusSection,
+  } from "../../components/LineCorrectionModal.svelte";
   import ManualLyricsImportModal from "../../components/ManualLyricsImportModal.svelte";
   import ToastHost, {
     type ToastItem,
@@ -107,13 +110,24 @@
     Record<string, { tone: "idle" | "ok" | "err"; msg: string }>
   >({});
 
-  // Manual search & custom lyrics import state
+  // Manual search, custom lyrics import, & right-click line correction state
   let searchKeyword = $state<string>("");
   let searchCandidates = $state<LyricsSearchCandidate[]>([]);
   let isSearching = $state<boolean>(false);
   let searchAnchorEl = $state<HTMLDivElement | null>(null);
   let importModalOpen = $state<boolean>(false);
   let manualLyricsList = $state<ManualLyricsSummary[]>([]);
+
+  let userOverrideLines = $state<number[]>([]);
+  let lineContextMenu = $state<{
+    line: LyricLine;
+    x: number;
+    y: number;
+  } | null>(null);
+  let contextMenuEl = $state<HTMLDivElement | null>(null);
+  let correctionModalOpen = $state<boolean>(false);
+  let correctionTargetLine = $state<LyricLine | null>(null);
+  let correctionFocusSection = $state<CorrectionFocusSection>("all");
 
   let playbackStatus = $derived(playbackStore.syncSnapshot?.status ?? "stopped");
   let activeLineIndex = $derived(playbackStore.syncSnapshot?.activeLineIndex);
@@ -181,10 +195,70 @@
     };
   });
 
-  // Dismiss stale manual search candidates when active track changes
+  // Dismiss stale manual search candidates & context menu when active track changes
   $effect(() => {
     void playbackStore.activeTrackFingerprint;
     searchCandidates = [];
+    lineContextMenu = null;
+  });
+
+  // Load user-edited override line indices whenever active lyric document changes
+  $effect(() => {
+    const docId = playbackStore.lyrics?.id;
+    if (!docId) {
+      userOverrideLines = [];
+      return;
+    }
+    let cancelled = false;
+    void bridge
+      .listUserOverrideLines(docId)
+      .then((indices) => {
+        if (!cancelled) {
+          userOverrideLines = indices;
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          userOverrideLines = [];
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // Light-dismiss right-click line context menu on outside click, Escape, or resize
+  $effect(() => {
+    if (!lineContextMenu) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (contextMenuEl && target && contextMenuEl.contains(target)) {
+        return;
+      }
+      lineContextMenu = null;
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        lineContextMenu = null;
+      }
+    };
+
+    const handleDismiss = () => {
+      lineContextMenu = null;
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleDismiss);
+    window.addEventListener("blur", handleDismiss);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleDismiss);
+      window.removeEventListener("blur", handleDismiss);
+    };
   });
 
   // Smoothly auto-center active lyric line inside its independent scroll container
@@ -738,6 +812,98 @@
     }
   }
 
+  function isLineEdited(lineIndex: number): boolean {
+    return (
+      userOverrideLines.includes(lineIndex) ||
+      playbackStore.annotationByLine.get(lineIndex)?.source === "userEdited"
+    );
+  }
+
+  function clampContextMenuPos(clientX: number, clientY: number): { x: number; y: number } {
+    const menuWidth = 228;
+    const menuHeight = 218;
+    const margin = 10;
+    const maxX = Math.max(margin, window.innerWidth - menuWidth - margin);
+    const maxY = Math.max(margin, window.innerHeight - menuHeight - margin);
+    return {
+      x: Math.min(Math.max(margin, clientX), maxX),
+      y: Math.min(Math.max(margin, clientY), maxY),
+    };
+  }
+
+  function openLineContextMenu(event: MouseEvent, line: LyricLine): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const pos = clampContextMenuPos(event.clientX, event.clientY);
+    lineContextMenu = { line, ...pos };
+  }
+
+  function openLineContextMenuFromButton(event: MouseEvent, line: LyricLine): void {
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const pos = clampContextMenuPos(rect.right - 220, rect.bottom + 4);
+    lineContextMenu = { line, ...pos };
+  }
+
+  function openCorrectionModal(
+    line: LyricLine,
+    section: CorrectionFocusSection = "all",
+  ): void {
+    lineContextMenu = null;
+    correctionTargetLine = line;
+    correctionFocusSection = section;
+    correctionModalOpen = true;
+  }
+
+  async function refreshUserOverridesForDoc(docId?: string): Promise<void> {
+    const targetId = docId ?? playbackStore.lyrics?.id;
+    if (!targetId) {
+      userOverrideLines = [];
+      return;
+    }
+    try {
+      userOverrideLines = await bridge.listUserOverrideLines(targetId);
+    } catch {
+      // Non-fatal UI refresh failure.
+    }
+  }
+
+  function handleLineCorrectionSaved(
+    lineIndex: number,
+    updatedDoc: { id: string },
+  ): void {
+    pushToast(
+      i18n.t("banner.lineCorrectionSaved", { num: lineIndex + 1 }),
+      "success",
+    );
+    void refreshUserOverridesForDoc(updatedDoc.id);
+    void refreshManualLyricsAndStorage();
+  }
+
+  function handleLineCorrectionReset(lineIndex: number): void {
+    pushToast(
+      i18n.t("banner.lineCorrectionReset", { num: lineIndex + 1 }),
+      "success",
+    );
+    void refreshUserOverridesForDoc();
+    void refreshManualLyricsAndStorage();
+  }
+
+  async function quickResetLineFromMenu(lineIndex: number): Promise<void> {
+    const docId = playbackStore.lyrics?.id;
+    lineContextMenu = null;
+    if (!docId) return;
+    try {
+      await bridge.resetLineOverrides(docId, lineIndex);
+      handleLineCorrectionReset(lineIndex);
+    } catch (err) {
+      pushToast(
+        i18n.t("banner.lineCorrectionResetFailed", { error: i18n.tError(err) }),
+        "error",
+      );
+    }
+  }
+
   function handleManualLyricsImported(doc: { lines: LyricLine[] }, importedTitle: string): void {
     pushToast(
       i18n.t("banner.manualLyricsImported", {
@@ -1156,6 +1322,9 @@
               <div
                 bind:this={lyricScrollEl}
                 class="pane-scroll la-scroll"
+                onscroll={() => {
+                  if (lineContextMenu) lineContextMenu = null;
+                }}
                 onwheel={() => {
                   if (autoFollowActive) autoFollowActive = false;
                 }}
@@ -1163,7 +1332,7 @@
                 {#if playbackStore.lyrics}
                   <ul class="lyric-list">
                     {#each playbackStore.lyrics.lines as line (line.index)}
-                      <li data-line-index={line.index}>
+                      <li data-line-index={line.index} class="lyric-item">
                         <button
                           type="button"
                           class={[
@@ -1174,13 +1343,30 @@
                             },
                           ]}
                           onclick={() => void requestExplain(line)}
+                          oncontextmenu={(e) => openLineContextMenu(e, line)}
                         >
-                          <span class="lyric-main">{line.text}</span>
+                          <span class="lyric-main-row">
+                            <span class="lyric-main">{line.text}</span>
+                            {#if isLineEdited(line.index)}
+                              <span class="tag-pill accent edited-pill">
+                                {i18n.t("common.edited")}
+                              </span>
+                            {/if}
+                          </span>
                           {#if playbackStore.translationByLine.get(line.index)}
                             <span class="lyric-sub">
                               {playbackStore.translationByLine.get(line.index)}
                             </span>
                           {/if}
+                        </button>
+                        <button
+                          type="button"
+                          class="lyric-more-btn"
+                          aria-label={i18n.t("lyrics.lineActionsTitle")}
+                          title={i18n.t("lyrics.lineActionsTitle")}
+                          onclick={(e) => openLineContextMenuFromButton(e, line)}
+                        >
+                          ⋯
                         </button>
                       </li>
                     {/each}
@@ -2168,6 +2354,86 @@
     </main>
   </div>
 
+  {#if lineContextMenu}
+    <div
+      bind:this={contextMenuEl}
+      class="line-context-menu"
+      role="menu"
+      aria-label={i18n.t("lyrics.contextMenuLabel")}
+      style:left={`${lineContextMenu.x}px`}
+      style:top={`${lineContextMenu.y}px`}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        class="context-menu-item primary"
+        onclick={() => lineContextMenu && openCorrectionModal(lineContextMenu.line, "all")}
+      >
+        {i18n.t("lyrics.ctxEditAll")}
+      </button>
+      <div class="context-menu-sep" role="separator"></div>
+      <button
+        type="button"
+        role="menuitem"
+        class="context-menu-item"
+        onclick={() => lineContextMenu && openCorrectionModal(lineContextMenu.line, "text")}
+      >
+        {i18n.t("lyrics.ctxEditText")}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="context-menu-item"
+        onclick={() => lineContextMenu && openCorrectionModal(lineContextMenu.line, "ruby")}
+      >
+        {i18n.t("lyrics.ctxEditRuby")}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="context-menu-item"
+        onclick={() => lineContextMenu && openCorrectionModal(lineContextMenu.line, "translation")}
+      >
+        {i18n.t("lyrics.ctxEditTranslation")}
+      </button>
+      {#if isLineEdited(lineContextMenu.line.index)}
+        <div class="context-menu-sep" role="separator"></div>
+        <button
+          type="button"
+          role="menuitem"
+          class="context-menu-item danger"
+          onclick={() =>
+            lineContextMenu && void quickResetLineFromMenu(lineContextMenu.line.index)}
+        >
+          {i18n.t("lyrics.ctxResetLine")}
+        </button>
+      {/if}
+    </div>
+  {/if}
+
+  <LineCorrectionModal
+    open={correctionModalOpen}
+    focusSection={correctionFocusSection}
+    {bridge}
+    track={playbackStore.activeTrack}
+    lyricDocId={playbackStore.lyrics?.id ?? ""}
+    line={correctionTargetLine}
+    annotation={correctionTargetLine
+      ? playbackStore.annotationByLine.get(correctionTargetLine.index)
+      : undefined}
+    translation={correctionTargetLine
+      ? (playbackStore.translationByLine.get(correctionTargetLine.index) ?? "")
+      : ""}
+    {targetLang}
+    hasOverrides={correctionTargetLine
+      ? isLineEdited(correctionTargetLine.index)
+      : false}
+    onClose={() => (correctionModalOpen = false)}
+    onSaved={handleLineCorrectionSaved}
+    onReset={handleLineCorrectionReset}
+    onError={(msg) => pushToast(msg, "error")}
+  />
+
   <ManualLyricsImportModal
     open={importModalOpen}
     {bridge}
@@ -2693,6 +2959,12 @@
     gap: var(--space-1);
   }
 
+  .lyric-item {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+  }
+
   .lyric-row {
     width: 100%;
     text-align: left;
@@ -2700,7 +2972,7 @@
     background: transparent;
     color: var(--text-primary);
     border-radius: var(--radius-sm);
-    padding: 0.62rem 0.8rem;
+    padding: 0.62rem 2.3rem 0.62rem 0.8rem;
     cursor: pointer;
     display: flex;
     flex-direction: column;
@@ -2719,10 +2991,107 @@
     background: var(--accent-soft);
   }
 
+  .lyric-main-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
   .lyric-main {
     font-size: 0.92rem;
     font-weight: 600;
     line-height: 1.45;
+  }
+
+  .edited-pill {
+    font-size: 0.66rem;
+    padding: 0.08rem 0.44rem;
+    line-height: 1.25;
+  }
+
+  .lyric-more-btn {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition:
+      opacity var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .lyric-item:hover .lyric-more-btn,
+  .lyric-item:focus-within .lyric-more-btn {
+    opacity: 1;
+  }
+
+  .lyric-more-btn:hover {
+    background: var(--surface-elevated);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+  }
+
+  .line-context-menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 214px;
+    padding: 5px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-float);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .context-menu-item {
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-primary);
+    padding: 0.46rem 0.68rem;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .context-menu-item:hover {
+    background: var(--surface-hover);
+  }
+
+  .context-menu-item.primary {
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .context-menu-item.danger {
+    color: var(--danger);
+  }
+
+  .context-menu-item.danger:hover {
+    background: var(--danger-soft);
+  }
+
+  .context-menu-sep {
+    height: 1px;
+    margin: 3px 4px;
+    background: var(--border-hairline);
   }
 
   .lyric-sub {

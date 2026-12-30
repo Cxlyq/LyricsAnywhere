@@ -64,6 +64,12 @@ export function createTauriBridge(): DesktopBridge {
     listManualLyrics: () => invoke<ManualLyricsSummary[]>("list_manual_lyrics"),
     deleteManualLyrics: (trackFingerprint) =>
       invoke<void>("delete_manual_lyrics", { trackFingerprint }),
+    applyLineCorrection: (request) =>
+      invoke<LyricDocument>("apply_line_correction", { request }),
+    resetLineOverrides: (lyricDocId, lineIndex) =>
+      invoke<void>("reset_line_overrides", { lyricDocId, lineIndex }),
+    listUserOverrideLines: (lyricDocId) =>
+      invoke<number[]>("list_user_override_lines", { lyricDocId }),
 
     explainLine: (request) =>
       invoke<LineExplanation>("explain_line", { request }),

@@ -123,22 +123,19 @@
 - [x] **桌面端配置 UI（`MainApp.svelte` → `代理与 AI 服务`）**：
   - [x] 新增**歌词供应源与优先级**卡片：支持增删改查自定义 HTTP 歌词源、启停开关、上移/下移优先级排序与一键**测试**探测（中/日/英三语）
 
-### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（难度：★★★☆☆ · 预计 3–5 天）
-*已有底座：`ja_annotator` 已内置 `AnnotationSource::UserEdited` 与三层守恒合并逻辑（`UserEdited > LlmRefined > Offline`）；`userdata.db` 当前为 schema v1（仅含 `track_preferences` 与 `manual_lyrics`）。*
-- [ ] **受保护存储库升级（`core/lyrics-core/src/storage/userdata_store.rs`）**：
-  - [ ] 将 `USERDATA_SCHEMA_VERSION` 从 `2` 幂等迁移至 `3`，新增两张受保护表：
-    - `user_annotation_overrides(lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms)`（`PRIMARY KEY (lyric_doc_id, line_index)`）
-    - `user_translation_overrides(lyric_doc_id, target_lang, line_index, text, updated_at_ms)`（`PRIMARY KEY (lyric_doc_id, target_lang, line_index)`）
-  - [ ] 全部用户校正数据严格存放在 `userdata.db` 中，与 `cache.db` 物理隔离，确保「清除缓存」永不抹除用户手工校正记录
-- [ ] **Core 覆盖合并与编辑接口（`core/lyrics-types` 与 `core/lyrics-core`）**：
-  - [ ] 定义 `UserLineEdit` / `UserAnnotationOverride` / `UserTranslationOverride` DTO，在 `LyricsEngine` 暴露 `edit_lyric_line_text`、`save_user_annotation_override`、`save_user_translation_override`、`reset_line_overrides`、`reset_track_overrides`
-  - [ ] **编辑原文**：将当前 `LyricDocument` 派生写入 `manual_lyrics`（L0a），保留原始时间轴并平滑迁移未修改行的用户覆盖，避免改一行错字导致整首歌的已有校正丢失
-  - [ ] **编辑振假名 / 罗马音**：校验分段拼接与原文字符守恒；修改平假名时自动重算对应罗马音（同时允许用户手工覆盖罗马音）；在 `annotate_lyrics` 每次加载时作为最高优先级 `UserEdited` 层合并并广播 `CoreEvent::AnnotationReady`
-  - [ ] **编辑译文**：在 `translate_lyrics` 命中缓存或新拉取时自动将 `user_translation_overrides` 叠加至 `TranslationResult`（即便未开启自动翻译器也能显示用户手工补写的译文）并广播 `CoreEvent::TranslationReady`
-  - [ ] 编写确定性 Core 单元测试，验证 `UserEdited > LlmRefined > Offline` 优先级、清空 `cache.db` 后保留校正以及重置恢复逻辑
-- [ ] **桌面端右键菜单与编辑面板（`desktop/src/windows/main/MainApp.svelte`）**：
-  - [ ] 在「歌词与 AI 精讲」每行歌词上接入右键菜单（`oncontextmenu`）及键盘可达的行内操作按钮：**编辑歌词原文**、**校正振假名与罗马音**、**校正译文**、**恢复该行默认**
-  - [ ] 打造轻量级编辑弹窗/抽屉：内置实时 `<ruby>` 预览、逐分段假名输入框 + 可选罗马音覆盖项，并为已校正行打上轻量 **已校正** 标识（保存后实时同步主窗口与悬浮窗）
+### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（已完成 — P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）
+*已在 `feat/core-desktop-user-lyric-corrections` 完成。*
+- [x] **受保护存储库升级（`core/lyrics-core/src/storage/userdata_store.rs`）**：
+  - [x] 将 `USERDATA_SCHEMA_VERSION` 从 `2` 幂等迁移至 `3`（`migrate_v3`），新增受保护表 `user_annotation_overrides` 与 `user_translation_overrides`（严格物理隔离于 `cache.db`，清理缓存永不丢失），并实现 `copy_overrides_to_doc` 跨原文派生保留未改动行的校正记录
+- [x] **Core 覆盖合并与编辑接口（`core/lyrics-types` 与 `core/lyrics-core`）**：
+  - [x] 新增 `UserAnnotationOverride`、`UserTranslationOverride`、`LineCorrectionRequest` DTO，在 `ja_annotator` 补齐 `merge_user_overrides` / `build_user_edited_line`，并在 `LyricsEngine` 暴露 `apply_line_correction`、`reset_line_overrides`、`list_user_override_lines`、`refresh_translation_view`
+  - [x] **编辑原文**：将当前 `LyricDocument` 派生写入 `manual_lyrics`（L0a），保留原始时间轴、迁移其余行的用户校正与缓存译文，并通过 `CoreEvent::LyricsLoaded` 即刻生效
+  - [x] **编辑振假名 / 罗马音**：严格校验分段与原文字符守恒、自动片假名转平假名、自动重算罗马音（支持自定义罗马音覆盖），并在 `annotate_lyrics` 与 `apply_llm_ruby_overrides` 每次加载时叠加最高优先级 `UserEdited` 层（即便未加载离线词典亦可人工标注）
+  - [x] **编辑译文**：每次加载自动将 `user_translation_overrides` 叠加至 `TranslationResult`（即便未开启自动翻译器也能显示用户手工补写的译文）
+  - [x] 补充确定性 Core 单元测试，验证 `UserEdited > LlmRefined > Offline` 优先级、清空 `cache.db` 后保留校正、改原文派生保留其余行覆盖以及 `reset_line_overrides` 恢复默认
+- [x] **桌面端右键菜单与编辑面板（`LineCorrectionModal.svelte`、`MainApp.svelte` 与 `i18n/`）**：
+  - [x] 在「歌词与 AI 精讲」每行歌词上接入防溢出右键菜单（`oncontextmenu`）及键盘可达的行内 `⋯` 操作按钮（**编辑与校正该行**、**编辑歌词原文**、**编辑假名注音与罗马音**、**编辑歌词翻译**、**恢复该行默认结果**）
+  - [x] 基于原生 `<dialog>` 打造 `LineCorrectionModal.svelte`（实时 `<ruby>` 预览、逐汉字分词假名输入、可选自定义罗马音、译文编辑与**恢复默认**按钮），并在主界面展示轻量 **已校正** 徽章（实时同步主窗与悬浮窗，支持中/日/英三语）
 
 ### P4 · 多语言学习与中日英互译增强（远期展望 · 难度：★★★★☆ · 预计 4–7 天）
 *已有底座：桌面端界面已支持简中/日/英三语，`CoreConfig.target_lang` 已支持任意目标翻译与精讲语言。*
@@ -220,3 +217,4 @@
 | 2026-12-30 | 第二阶段半（路线图规划） | 拉取 Windows 11 + Linux 双平台正式版 `v0.2.0`（`0bd7889`），将双语 `README(.zh-CN).md` 焕新为带 Emoji 的生动排版并新增面向普通用户的「后续规划（Roadmap / TODO）」板块，同时在 `docs/TODO(.zh-CN).md` 中按实现难易程度与开发周期由易到难拆分 P1 自定义歌词导入 UI、P2 第三方歌词源接入与协议规范、P3 右键人工校正（`userdata.db` v2）、P4 中日英多语言扩展及第三阶段 Android 16+ 开发者详细待办清单（`docs/roadmap-and-readme-update`）。 | 建议优先切出 `feat/desktop-manual-lyrics-import-ui` 落地 P1 自定义歌词导入界面，或启动 P2 `feat/core-desktop-custom-lyrics-providers`。 |
 | 2026-12-30 | 第二阶段半（P1） | 在 `feat/desktop-manual-lyrics-import-ui` 完成 P1 用户自定义歌词导入全链路：`userdata.db` 幂等升级 v2（保存歌名/歌手元数据）、新增 `ManualLyricsSummary` 与 `LyricsPreviewResult`（含 `[ti]`/`[ar]` 提取）、贯通 `preview_manual_lyrics` / `list_manual_lyrics` / `delete_manual_lyrics`（含离线预导入不抢占当前播放保护）、新增原生 `<dialog>` 弹窗 `ManualLyricsImportModal.svelte`（选文件/拖放/粘贴/实时解析预览）+ 手动徽章/恢复自动按钮 + 「词典与存储」已导入列表（中/日/英三语），并补齐双语 `README(.zh-CN).md` 中 `rustup` 与 Conda 从源码构建的详细步骤。 | 实机验收 P1 导入/恢复/管理交互后合入 `main`，随后切出 P2 分支（P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）。 |
 | 2026-12-30 | 第二阶段半（P2） | 在 `feat/core-desktop-custom-lyrics-providers` 完成 P2 第三方歌词源接入与优先级排序全链路：发布双语开放协议规范 `docs/lyrics-provider-spec(.zh-CN).md`（HTTP 协议 v1 + 零依赖 Python 3 本地适配模板）、在 `CoreConfig` 新增 `LyricsProviderConfig` / `LyricsProviderTestResult`、实现经由 `NetClient` 的 `CustomHttpLyricProvider` 与可排序 `LrclibProvider` 及热更新/探活接口、补齐操作系统钥匙串密钥隔离（`lyrics-provider:{id}`）与掩码视图 `LyricsProviderView`，并在「代理与 AI 服务」页新增**歌词供应源与优先级**卡片（支持增删改查、上下调整优先级、启停开关与一键测试，中/日/英三语）。 | 在 `tauri dev` 实测自定义歌词源排序与探活（可配合 Python 参考适配器），确认后合入 `main` 并启动 P3（右键人工校正）。 |
+| 2026-12-30 | 第二阶段半（P3） | 在 `feat/core-desktop-user-lyric-corrections` 完成 P3 右键歌词人工校正与持久化覆盖全链路：将 `userdata.db` 幂等升级至 schema v3（`user_annotation_overrides` 与 `user_translation_overrides`，与 `cache.db` 清理缓存物理隔离）、在 `ja_annotator` 与 `LyricsEngine` 实现最高优先级 `UserEdited > LlmRefined > Offline` 叠加及 `apply_line_correction` / `reset_line_overrides` / `list_user_override_lines` / `refresh_translation_view`（支持编辑原文安全派生至 `manual_lyrics` 并保留其余行覆盖、无翻译器时亦展示人工译文）、贯通 Tauri IPC 与前端桥接，并在「歌词与 AI 精讲」上线右键菜单 + 行内 `⋯` 按钮 + 原生 `<dialog>` `LineCorrectionModal.svelte`（实时 `<ruby>` 预览、逐分词假名、自定义罗马音、译文编辑、恢复默认与 **已校正** 徽章，中/日/英三语）。 | 在 `tauri dev` 实测右键校正原文/假名/罗马音/译文、清理缓存保留校正及恢复默认，确认后合入 `main` 并统一发布 `desktop v0.3.0` & `core v0.2.0`！ |

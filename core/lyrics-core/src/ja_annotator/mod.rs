@@ -23,7 +23,9 @@ use vibrato::{Dictionary, Tokenizer};
 use crate::lyrics::normalizer::contains_japanese_kana;
 
 pub use self::kana::{contains_kanji, kana_to_romaji, katakana_to_hiragana};
-pub use self::merger::{join_romaji_tokens, merge_llm_overrides};
+pub use self::merger::{
+    build_user_edited_line, join_romaji_tokens, merge_llm_overrides, merge_user_overrides,
+};
 pub use self::ruby::align_kanji_ruby;
 
 /// Cache key namespace for offline Vibrato morphological annotations inside `cache.db`.

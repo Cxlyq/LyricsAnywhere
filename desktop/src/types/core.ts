@@ -124,6 +124,16 @@ export interface LyricsProviderTestResult {
   sampleLine?: string;
 }
 
+export interface LineCorrectionRequest {
+  track: TrackIdentity;
+  lyricDocId: string;
+  lineIndex: number;
+  newText?: string;
+  segments?: RubySegment[];
+  customRomaji?: string;
+  translation?: string;
+}
+
 // ============================================================================
 // 3. Japanese Annotation (`ja.rs`)
 // ============================================================================

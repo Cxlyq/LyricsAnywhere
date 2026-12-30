@@ -9,6 +9,7 @@ import type {
   CacheScope,
   CoreEvent,
   ExplainLineRequest,
+  LineCorrectionRequest,
   LineExplanation,
   LlmConnectivityResult,
   LlmProfile,
@@ -65,6 +66,9 @@ export interface DesktopBridge {
   previewManualLyrics(rawLrc: string): Promise<LyricsPreviewResult>;
   listManualLyrics(): Promise<ManualLyricsSummary[]>;
   deleteManualLyrics(trackFingerprint: string): Promise<void>;
+  applyLineCorrection(request: LineCorrectionRequest): Promise<LyricDocument>;
+  resetLineOverrides(lyricDocId: string, lineIndex: number): Promise<void>;
+  listUserOverrideLines(lyricDocId: string): Promise<number[]>;
 
   explainLine(request: ExplainLineRequest): Promise<LineExplanation>;
   cancelExplain(requestId: string): Promise<void>;

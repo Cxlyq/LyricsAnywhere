@@ -34,6 +34,7 @@ export const zhCN: MessageCatalog = {
   "common.synced": "同步歌词",
   "common.plain": "纯文本",
   "common.manual": "手动导入",
+  "common.edited": "已校正",
   "common.delete": "删除",
 
   // Lyrics & Manual Search panel
@@ -49,6 +50,40 @@ export const zhCN: MessageCatalog = {
   "lyrics.revertManualTitle": "删除该曲目手动导入的歌词，恢复自动联网匹配",
   "lyrics.manualSearchPlaceholder": "输入关键词手动搜索歌词...",
   "lyrics.emptyHint": "加载歌词后，点击任意一行即可查看词汇与语法解析。",
+  "lyrics.lineActionsTitle": "编辑或校正该行歌词（可右键）",
+  "lyrics.contextMenuLabel": "歌词行操作菜单",
+  "lyrics.ctxEditAll": "编辑与校正该行...",
+  "lyrics.ctxEditText": "编辑歌词原文",
+  "lyrics.ctxEditRuby": "编辑假名注音与罗马音",
+  "lyrics.ctxEditTranslation": "编辑歌词翻译",
+  "lyrics.ctxResetLine": "恢复该行默认结果",
+
+  // Line Correction modal
+  "correctionModal.title": "校正当前行歌词",
+  "correctionModal.subtitle":
+    "校正内容保存在受保护的 userdata.db 中，拥有最高显示优先级，清理缓存时不会被删除。",
+  "correctionModal.lineBadge": "第 {num} 行",
+  "correctionModal.lyricTextLabel": "歌词原文",
+  "correctionModal.lyricTextHint":
+    "修改歌词原文会将本曲派生保存为「手动歌词」，同时完整保留所有时间轴以及其他行的校正记录。",
+  "correctionModal.rubySectionTitle": "日语平假名注音与罗马音",
+  "correctionModal.rubyPreviewLabel": "实时预览",
+  "correctionModal.rubyTextChangedHint":
+    "检测到原文已修改：保持注音留空将在保存后由本地词典重新分词注音，也可在下方直接指定读音。",
+  "correctionModal.rubyNoKanjiHint":
+    "本行未检测到需要注音的汉字词段；你仍可在下方自定义罗马音。",
+  "correctionModal.segmentSurface": "原文词段",
+  "correctionModal.segmentFurigana": "平假名注音",
+  "correctionModal.segmentFuriganaPlaceholder": "输入平假名读音...",
+  "correctionModal.customRomajiLabel": "自定义罗马音（可选）",
+  "correctionModal.customRomajiPlaceholder":
+    "留空则自动根据平假名注音生成罗马音",
+  "correctionModal.translationLabel": "歌词翻译（{lang}）",
+  "correctionModal.translationPlaceholder":
+    "输入该行的校正翻译（清空并保存可移除自定义翻译覆盖）",
+  "correctionModal.resetBtn": "恢复默认",
+  "correctionModal.saveBtn": "保存校正",
+  "correctionModal.savingBtn": "正在保存...",
 
   // Manual Lyrics Import modal
   "importModal.title": "导入自定义歌词",
@@ -260,6 +295,10 @@ export const zhCN: MessageCatalog = {
   "banner.manualLyricsImportFailed": "导入歌词失败：{error}",
   "banner.manualLyricsDeleted": "已移除自定义歌词。",
   "banner.manualLyricsDeleteFailed": "移除自定义歌词失败：{error}",
+  "banner.lineCorrectionSaved": "已保存第 {num} 行的校正内容。",
+  "banner.lineCorrectionFailed": "保存歌词校正失败：{error}",
+  "banner.lineCorrectionReset": "已恢复第 {num} 行的默认注音与翻译。",
+  "banner.lineCorrectionResetFailed": "恢复默认结果失败：{error}",
   "banner.proxySaved": "网络代理设置已更新并保存。",
   "banner.annotatorSaved": "日语词典与注音设置已生效。",
   "banner.llmSaved": "模型配置已保存（密钥已加密存入系统凭据管理器）。",

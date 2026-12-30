@@ -1,5 +1,6 @@
 //! Top-level orchestration facade exposed to Desktop (Tauri v2) and Android (UniFFI).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -9,24 +10,27 @@ use std::time::Instant;
 use lyrics_types::{
     AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetKind, AssetState,
     CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest,
-    IndexedText, LineExplanation, LineRubyOverride, LlmConnectivityResult, LlmProfile,
-    LyricDocument, LyricsPreviewResult, LyricsProviderConfig, LyricsProviderTestResult,
+    IndexedText, LineCorrectionRequest, LineExplanation, LineRubyOverride, LlmConnectivityResult,
+    LlmProfile, LyricDocument, LyricsPreviewResult, LyricsProviderConfig, LyricsProviderTestResult,
     LyricsQuery, LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery, MediaPlaybackInput,
-    NetConfig, RomajiStyle, StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest,
-    TranslationResult, TranslatorConfig,
+    NetConfig, RomajiStyle, RubySegment, StorageStats, SyncSnapshot, TrackIdentity,
+    TranslateRequest, TranslatedLine, TranslationResult, TranslatorConfig, UserAnnotationOverride,
+    UserTranslationOverride,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::assets::manifest::required_free_ram_bytes;
 use crate::assets::AssetManager;
 use crate::ja_annotator::{
-    document_needs_japanese_annotation, JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION,
+    build_user_edited_line, contains_kanji, document_needs_japanese_annotation,
+    merge_user_overrides, JapaneseAnnotator, LLM_REFINED_ANNOTATOR_VERSION,
     OFFLINE_ANNOTATOR_VERSION,
 };
 use crate::llm::{build_llm_provider, LlmProvider, LyricExplainer};
 use crate::lyrics::{
-    build_providers_from_configs, build_single_provider, compute_track_fingerprint, LyricProvider,
-    LyricsService,
+    build_providers_from_configs, build_single_provider, compute_content_id,
+    compute_track_fingerprint, detect_language_hint, LyricProvider, LyricsService,
+    MANUAL_PROVIDER_ID,
 };
 use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
@@ -389,7 +393,10 @@ impl LyricsEngine {
             .translate(&req, provider.as_ref(), include_ruby, cancel)
             .await?;
 
-        self.emit(CoreEvent::TranslationReady(result.clone()));
+        let effective = self
+            .overlay_user_translations(&doc.id, &cfg.target_lang, Some(result.clone()))?
+            .unwrap_or_else(|| result.clone());
+        self.emit(CoreEvent::TranslationReady(effective.clone()));
 
         if include_ruby {
             if let Some(ref overrides) = result.ruby_overrides {
@@ -399,7 +406,7 @@ impl LyricsEngine {
             }
         }
 
-        Ok(result)
+        Ok(effective)
     }
 
     /// Runs a lightweight standalone LLM Ateji refinement pass (sending only Kanji lines)
@@ -503,6 +510,8 @@ impl LyricsEngine {
 
     /// Produces Japanese Furigana & Romaji annotations for `doc` using layered cache composition:
     ///
+    /// - Always overlays top-priority `UserEdited` corrections from protected `userdata.db`
+    ///   without mutating disposable `cache.db` entries.
     /// - When `config.annotator.enable_llm_refinement` is `true` and a cached LLM-refined result
     ///   exists, returns it immediately without overwriting the offline baseline.
     /// - Otherwise returns (and caches) the offline Vibrato result, or degrades gracefully to
@@ -514,15 +523,17 @@ impl LyricsEngine {
         if annotator_cfg.enable_llm_refinement {
             let refined_key = cache_key_for_style(LLM_REFINED_ANNOTATOR_VERSION, style);
             if let Some(refined) = self.storage.cache().get_annotation(&doc.id, &refined_key)? {
-                self.emit(CoreEvent::AnnotationReady(refined.clone()));
-                return Ok(refined);
+                let effective = self.apply_user_annotation_overlay(doc, refined, style)?;
+                self.emit(CoreEvent::AnnotationReady(effective.clone()));
+                return Ok(effective);
             }
         }
 
         let offline_key = cache_key_for_style(OFFLINE_ANNOTATOR_VERSION, style);
         if let Some(cached) = self.storage.cache().get_annotation(&doc.id, &offline_key)? {
-            self.emit(CoreEvent::AnnotationReady(cached.clone()));
-            return Ok(cached);
+            let effective = self.apply_user_annotation_overlay(doc, cached, style)?;
+            self.emit(CoreEvent::AnnotationReady(effective.clone()));
+            return Ok(effective);
         }
 
         // Cache miss: lazily auto-load an installed Japanese dictionary only when the track
@@ -540,13 +551,15 @@ impl LyricsEngine {
                 .store(self.clock.now_ms(), Ordering::Relaxed);
             let _ = self.storage.cache().put_annotation(&offline_key, &result);
         }
-        self.emit(CoreEvent::AnnotationReady(result.clone()));
-        Ok(result)
+        let effective = self.apply_user_annotation_overlay(doc, result, style)?;
+        self.emit(CoreEvent::AnnotationReady(effective.clone()));
+        Ok(effective)
     }
 
     /// Merges LLM-supplied Ateji overrides onto the offline baseline for `doc` when
     /// `config.annotator.enable_llm_refinement` is enabled, persists them separately in
-    /// `cache.db`, and emits an updated [`CoreEvent::AnnotationReady`].
+    /// `cache.db`, overlays protected `UserEdited` corrections on top, and emits an updated
+    /// [`CoreEvent::AnnotationReady`].
     pub fn apply_llm_ruby_overrides(
         &self,
         doc: &LyricDocument,
@@ -568,8 +581,9 @@ impl LyricsEngine {
         };
 
         if !annotator_cfg.enable_llm_refinement || overrides.is_empty() {
-            self.emit(CoreEvent::AnnotationReady(base.clone()));
-            return Ok(base);
+            let effective = self.apply_user_annotation_overlay(doc, base, style)?;
+            self.emit(CoreEvent::AnnotationReady(effective.clone()));
+            return Ok(effective);
         }
 
         let merged = JapaneseAnnotator::apply_llm_overrides(&base, &doc.lines, overrides, style);
@@ -577,8 +591,255 @@ impl LyricsEngine {
             let refined_key = cache_key_for_style(LLM_REFINED_ANNOTATOR_VERSION, style);
             let _ = self.storage.cache().put_annotation(&refined_key, &merged);
         }
-        self.emit(CoreEvent::AnnotationReady(merged.clone()));
-        Ok(merged)
+        let effective = self.apply_user_annotation_overlay(doc, merged, style)?;
+        self.emit(CoreEvent::AnnotationReady(effective.clone()));
+        Ok(effective)
+    }
+
+    /// Re-emits the current translation view for `doc` by combining any cached translation
+    /// from the active translator with protected user translation overrides in `userdata.db`.
+    pub fn refresh_translation_view(
+        &self,
+        doc: &LyricDocument,
+    ) -> CoreResult<Option<TranslationResult>> {
+        let cfg = self.config()?;
+        let cached_base = if let Some(ref translator_cfg) = cfg.active_translator {
+            if let Ok(provider) =
+                build_translator(translator_cfg, &cfg.llm_profiles, self.net.clone())
+            {
+                self.storage
+                    .cache()
+                    .get_translation(&doc.id, &cfg.target_lang, provider.id())?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let effective = self.overlay_user_translations(&doc.id, &cfg.target_lang, cached_base)?;
+        match effective {
+            Some(res) => {
+                self.emit(CoreEvent::TranslationReady(res.clone()));
+                Ok(Some(res))
+            }
+            None => {
+                self.emit(CoreEvent::TranslationReady(TranslationResult {
+                    lyric_doc_id: doc.id.clone(),
+                    provider_id: "none".to_string(),
+                    target_lang: cfg.target_lang,
+                    lines: Vec::new(),
+                    ruby_overrides: None,
+                }));
+                Ok(None)
+            }
+        }
+    }
+
+    /// Lists all zero-based line indices that have user-edited annotation or translation
+    /// overrides stored in `userdata.db` for `lyric_doc_id` (under the active `target_lang`).
+    pub fn list_user_override_lines(&self, lyric_doc_id: &str) -> CoreResult<Vec<u32>> {
+        let target_lang = self.config()?.target_lang;
+        let mut indices = BTreeSet::new();
+        for ov in self
+            .storage
+            .userdata()
+            .get_user_annotation_overrides(lyric_doc_id)?
+        {
+            indices.insert(ov.line_index);
+        }
+        for ov in self
+            .storage
+            .userdata()
+            .get_user_translation_overrides(lyric_doc_id, &target_lang)?
+        {
+            indices.insert(ov.line_index);
+        }
+        Ok(indices.into_iter().collect())
+    }
+
+    /// Applies user-authored corrections (lyric text, Furigana/Romaji, and/or translation)
+    /// for a single line, persists them in protected `userdata.db`, and immediately emits
+    /// updated core events so Main and Overlay windows refresh without refetching.
+    pub fn apply_line_correction(
+        &self,
+        doc: &LyricDocument,
+        req: &LineCorrectionRequest,
+    ) -> CoreResult<LyricDocument> {
+        if doc.id != req.lyric_doc_id {
+            return Err(CoreError::new(
+                ErrorCode::LyricsNotFound,
+                "Requested lyric document is no longer active",
+            ));
+        }
+
+        let target_pos = doc
+            .lines
+            .iter()
+            .position(|l| l.index == req.line_index)
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorCode::InvalidConfig,
+                    format!("Lyric line index {} does not exist", req.line_index),
+                )
+            })?;
+
+        let cfg = self.config()?;
+        let style = cfg.annotator.romaji_style;
+
+        let mut effective_doc = doc.clone();
+        let mut text_changed = false;
+
+        if let Some(ref raw_next) = req.new_text {
+            let trimmed = raw_next.trim();
+            if trimmed.is_empty() {
+                return Err(CoreError::new(
+                    ErrorCode::InvalidConfig,
+                    "Corrected lyric text cannot be empty",
+                ));
+            }
+            if trimmed != effective_doc.lines[target_pos].text {
+                text_changed = true;
+                let old_doc_id = effective_doc.id.clone();
+
+                effective_doc.lines[target_pos].text = trimmed.to_string();
+                effective_doc.source_provider = MANUAL_PROVIDER_ID.to_string();
+
+                let serialized = serialize_doc_lines_for_hash(&effective_doc);
+                effective_doc.id = compute_content_id(MANUAL_PROVIDER_ID, &serialized);
+                if effective_doc.language_hint.is_none() {
+                    effective_doc.language_hint = detect_language_hint(&effective_doc.lines);
+                }
+
+                // Fork into L0a manual_lyrics so edits survive Clear Cache and future reloads.
+                self.storage.userdata().put_manual_lyrics_with_meta(
+                    &effective_doc,
+                    Some(&req.track.title),
+                    Some(&req.track.artist),
+                )?;
+
+                self.storage.userdata().set_preferred_provider(
+                    &effective_doc.track_fingerprint,
+                    Some(MANUAL_PROVIDER_ID),
+                )?;
+
+                // Preserve user overrides on all other lines (and translation overrides)
+                // under the forked document's content hash.
+                self.storage.userdata().copy_overrides_to_doc(
+                    &old_doc_id,
+                    &effective_doc.id,
+                    Some(req.line_index),
+                )?;
+
+                // Preserve existing cached translation for untouched lines under the forked doc ID.
+                if let Some(ref translator_cfg) = cfg.active_translator {
+                    if let Ok(provider) =
+                        build_translator(translator_cfg, &cfg.llm_profiles, self.net.clone())
+                    {
+                        if let Ok(Some(mut cached_tr)) = self.storage.cache().get_translation(
+                            &old_doc_id,
+                            &cfg.target_lang,
+                            provider.id(),
+                        ) {
+                            cached_tr.lyric_doc_id = effective_doc.id.clone();
+                            let _ = self.storage.cache().put_translation(&cached_tr);
+                        }
+                    }
+                }
+
+                let active_fp = self.media_sync.active_track_fingerprint()?;
+                if active_fp.as_deref() == Some(effective_doc.track_fingerprint.as_str()) {
+                    let _ = self.media_sync.set_active_lyrics(effective_doc.clone());
+                    self.emit(CoreEvent::LyricsLoaded(effective_doc.clone()));
+                }
+            }
+        }
+
+        let final_line_text = effective_doc.lines[target_pos].text.as_str();
+
+        if req.segments.is_some() || req.custom_romaji.is_some() {
+            let segments = match req.segments.clone() {
+                Some(segs) => segs,
+                None => self.resolve_existing_line_segments(&effective_doc, req.line_index, style),
+            };
+            let full_romaji = req
+                .custom_romaji
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+
+            let override_item = UserAnnotationOverride {
+                lyric_doc_id: effective_doc.id.clone(),
+                line_index: req.line_index,
+                segments,
+                full_romaji,
+            };
+
+            if build_user_edited_line(&override_item, final_line_text, style).is_none() {
+                return Err(CoreError::new(
+                    ErrorCode::InvalidConfig,
+                    "Ruby segments surface text must exactly match the lyric line text",
+                ));
+            }
+
+            self.storage
+                .userdata()
+                .put_user_annotation_override(&override_item)?;
+            let _ = self.annotate_lyrics(&effective_doc)?;
+        } else if text_changed {
+            let _ = self.annotate_lyrics(&effective_doc)?;
+        }
+
+        if let Some(ref raw_tr) = req.translation {
+            let trimmed_tr = raw_tr.trim();
+            if trimmed_tr.is_empty() {
+                self.storage.userdata().delete_user_translation_override(
+                    &effective_doc.id,
+                    &cfg.target_lang,
+                    req.line_index,
+                )?;
+            } else {
+                self.storage.userdata().put_user_translation_override(
+                    &UserTranslationOverride {
+                        lyric_doc_id: effective_doc.id.clone(),
+                        target_lang: cfg.target_lang.clone(),
+                        line_index: req.line_index,
+                        text: trimmed_tr.to_string(),
+                    },
+                )?;
+            }
+            let _ = self.refresh_translation_view(&effective_doc)?;
+        } else if text_changed {
+            let _ = self.refresh_translation_view(&effective_doc)?;
+        }
+
+        Ok(effective_doc)
+    }
+
+    /// Removes user-edited Furigana/Romaji and translation overrides for a single line,
+    /// immediately restoring the offline/cached baseline in both Main and Overlay views.
+    pub fn reset_line_overrides(&self, doc: &LyricDocument, line_index: u32) -> CoreResult<()> {
+        if !doc.lines.iter().any(|l| l.index == line_index) {
+            return Err(CoreError::new(
+                ErrorCode::InvalidConfig,
+                format!("Lyric line index {line_index} does not exist"),
+            ));
+        }
+
+        let target_lang = self.config()?.target_lang;
+        self.storage
+            .userdata()
+            .delete_user_annotation_override(&doc.id, line_index)?;
+        self.storage.userdata().delete_user_translation_override(
+            &doc.id,
+            &target_lang,
+            line_index,
+        )?;
+
+        let _ = self.annotate_lyrics(doc)?;
+        let _ = self.refresh_translation_view(doc)?;
+        Ok(())
     }
 
     /// Returns a reference to the multi-level [`LyricsService`].
@@ -864,11 +1125,10 @@ impl LyricsEngine {
             return;
         }
 
-        let has_translator = self
+        let (has_translator, target_lang) = self
             .config()
-            .ok()
-            .and_then(|c| c.active_translator)
-            .is_some();
+            .map(|c| (c.active_translator.is_some(), c.target_lang))
+            .unwrap_or_else(|_| (false, "zh-CN".to_string()));
 
         if has_translator {
             if let Err(err) = self.translate_lyrics(&doc, track, cancel).await {
@@ -876,7 +1136,126 @@ impl LyricsEngine {
                     self.emit(CoreEvent::ErrorOccurred(err));
                 }
             }
+        } else if let Ok(Some(user_only)) =
+            self.overlay_user_translations(&doc.id, &target_lang, None)
+        {
+            self.emit(CoreEvent::TranslationReady(user_only));
         }
+    }
+
+    fn apply_user_annotation_overlay(
+        &self,
+        doc: &LyricDocument,
+        base: AnnotationResult,
+        style: RomajiStyle,
+    ) -> CoreResult<AnnotationResult> {
+        let overrides = self
+            .storage
+            .userdata()
+            .get_user_annotation_overrides(&doc.id)?;
+        if overrides.is_empty() {
+            return Ok(base);
+        }
+        Ok(merge_user_overrides(&base, &doc.lines, &overrides, style))
+    }
+
+    fn overlay_user_translations(
+        &self,
+        lyric_doc_id: &str,
+        target_lang: &str,
+        base: Option<TranslationResult>,
+    ) -> CoreResult<Option<TranslationResult>> {
+        let overrides = self
+            .storage
+            .userdata()
+            .get_user_translation_overrides(lyric_doc_id, target_lang)?;
+        if overrides.is_empty() {
+            return Ok(base);
+        }
+
+        let (provider_id, ruby_overrides, mut by_line) = match base {
+            Some(tr) => {
+                let map: BTreeMap<u32, String> = tr
+                    .lines
+                    .into_iter()
+                    .map(|l| (l.line_index, l.text))
+                    .collect();
+                (tr.provider_id, tr.ruby_overrides, map)
+            }
+            None => (
+                USER_EDITED_TRANSLATION_PROVIDER_ID.to_string(),
+                None,
+                BTreeMap::new(),
+            ),
+        };
+
+        for ov in overrides {
+            by_line.insert(ov.line_index, ov.text);
+        }
+
+        let lines = by_line
+            .into_iter()
+            .map(|(line_index, text)| TranslatedLine { line_index, text })
+            .collect();
+
+        Ok(Some(TranslationResult {
+            lyric_doc_id: lyric_doc_id.to_string(),
+            provider_id,
+            target_lang: target_lang.to_string(),
+            lines,
+            ruby_overrides,
+        }))
+    }
+
+    fn resolve_existing_line_segments(
+        &self,
+        doc: &LyricDocument,
+        line_index: u32,
+        style: RomajiStyle,
+    ) -> Vec<RubySegment> {
+        let Some(line) = doc.lines.iter().find(|l| l.index == line_index) else {
+            return Vec::new();
+        };
+
+        if let Ok(overrides) = self
+            .storage
+            .userdata()
+            .get_user_annotation_overrides(&doc.id)
+        {
+            if let Some(existing) = overrides.into_iter().find(|o| o.line_index == line_index) {
+                let surface: String = existing
+                    .segments
+                    .iter()
+                    .map(|s| s.surface.as_str())
+                    .collect();
+                if surface == line.text {
+                    return existing.segments;
+                }
+            }
+        }
+
+        let keys = [
+            cache_key_for_style(LLM_REFINED_ANNOTATOR_VERSION, style),
+            cache_key_for_style(OFFLINE_ANNOTATOR_VERSION, style),
+        ];
+        for key in keys {
+            if let Ok(Some(ann)) = self.storage.cache().get_annotation(&doc.id, &key) {
+                if let Some(found) = ann.lines.into_iter().find(|l| l.line_index == line_index) {
+                    let surface: String =
+                        found.segments.iter().map(|s| s.surface.as_str()).collect();
+                    if surface == line.text {
+                        return found.segments;
+                    }
+                }
+            }
+        }
+
+        vec![RubySegment {
+            surface: line.text.clone(),
+            furigana: None,
+            romaji: String::new(),
+            is_kanji: contains_kanji(&line.text),
+        }]
     }
 
     fn available_ram_bytes(&self) -> Option<u64> {
@@ -978,6 +1357,16 @@ impl LyricsEngine {
 
 /// Default track-change debounce duration re-exported for platform shells.
 pub const ENGINE_DEFAULT_DEBOUNCE_MS: u64 = DEFAULT_TRACK_DEBOUNCE_MS;
+
+const USER_EDITED_TRANSLATION_PROVIDER_ID: &str = "user-edited";
+
+fn serialize_doc_lines_for_hash(doc: &LyricDocument) -> String {
+    doc.lines
+        .iter()
+        .map(|l| format!("{}:{:?}:{}", l.index, l.start_ms, l.text))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 fn cache_key_for_style(prefix: &str, style: RomajiStyle) -> String {
     let suffix = match style {
@@ -1472,5 +1861,160 @@ mod tests {
         let res_2 = engine.annotate_lyrics(&doc_2).expect("annotate low ram");
         assert_eq!(res_2.status, AnnotationStatus::DictionaryNotReady);
         assert!(!engine.ja_annotator().is_loaded());
+    }
+
+    #[test]
+    fn user_line_corrections_override_llm_survive_clear_cache_fork_text_and_reset() {
+        use lyrics_types::{AnnotationSource, PlaybackStatus};
+
+        let dir = tempdir().expect("create tempdir");
+        let ipadic_path = dir.path().join("assets").join("ipadic-mecab-2_7_0.dic.zst");
+        write_tiny_vibrato_dict_file(&ipadic_path);
+
+        let listener = Arc::new(RecordingListener::new());
+        let engine = LyricsEngine::new(sample_config(dir.path()), listener).expect("init engine");
+        engine
+            .load_asset(crate::assets::ASSET_ID_JA_IPADIC)
+            .expect("load tiny dict");
+
+        let track = TrackIdentity {
+            title: "Unmei".to_string(),
+            artist: "Test".to_string(),
+            album: None,
+            duration_ms: Some(120_000),
+            source_app: "spotify".to_string(),
+        };
+        engine
+            .update_media_state(MediaPlaybackInput {
+                track: Some(track.clone()),
+                status: PlaybackStatus::Playing,
+                position_ms: 1_000,
+                playback_rate: 1.0,
+                captured_at_ms: 1_000,
+            })
+            .expect("set active track");
+
+        let mut doc = engine
+            .import_manual_lyrics(&track, "[00:01.00]運命\n[00:05.00]光")
+            .expect("import lyrics");
+        doc.language_hint = Some("ja".to_string());
+
+        // 1. Offline baseline (`うんめい` / `ひかり`).
+        let offline = engine.annotate_lyrics(&doc).expect("offline annotate");
+        assert_eq!(offline.lines[0].source, AnnotationSource::Offline);
+        assert_eq!(offline.lines[0].full_romaji, "unmei");
+
+        // 2. User edits Furigana + Custom Romaji + Translation on line 0.
+        let corrected_doc = engine
+            .apply_line_correction(
+                &doc,
+                &LineCorrectionRequest {
+                    track: track.clone(),
+                    lyric_doc_id: doc.id.clone(),
+                    line_index: 0,
+                    new_text: None,
+                    segments: Some(vec![RubySegment {
+                        surface: "運命".to_string(),
+                        furigana: Some("さだめ".to_string()),
+                        romaji: String::new(),
+                        is_kanji: true,
+                    }]),
+                    custom_romaji: Some("sa-da-me".to_string()),
+                    translation: Some("宿命".to_string()),
+                },
+            )
+            .expect("apply user correction");
+        assert_eq!(corrected_doc.id, doc.id);
+        assert_eq!(
+            engine
+                .list_user_override_lines(&doc.id)
+                .expect("list overrides"),
+            vec![0]
+        );
+
+        let ann_after_user = engine.annotate_lyrics(&doc).expect("annotate after user");
+        assert_eq!(ann_after_user.lines[0].source, AnnotationSource::UserEdited);
+        assert_eq!(
+            ann_after_user.lines[0].segments[0].furigana.as_deref(),
+            Some("さだめ")
+        );
+        assert_eq!(ann_after_user.lines[0].full_romaji, "sa-da-me");
+
+        // 3. Late LLM override MUST NOT overwrite `UserEdited` line 0!
+        let llm_overrides = vec![LineRubyOverride {
+            line_index: 0,
+            segments: vec![RubySegment {
+                surface: "運命".to_string(),
+                furigana: Some("うんめい".to_string()),
+                romaji: String::new(),
+                is_kanji: true,
+            }],
+        }];
+        let after_llm = engine
+            .apply_llm_ruby_overrides(&doc, &llm_overrides)
+            .expect("late llm override");
+        assert_eq!(after_llm.lines[0].source, AnnotationSource::UserEdited);
+        assert_eq!(after_llm.lines[0].full_romaji, "sa-da-me");
+
+        // 4. Clearing ALL disposable caches MUST preserve user overrides in `userdata.db`!
+        engine
+            .clear_cache(CacheScope::All)
+            .expect("clear all caches");
+        let after_clear = engine
+            .annotate_lyrics(&doc)
+            .expect("annotate after clear cache");
+        assert_eq!(after_clear.lines[0].source, AnnotationSource::UserEdited);
+        assert_eq!(after_clear.lines[0].full_romaji, "sa-da-me");
+        let tr_after_clear = engine
+            .refresh_translation_view(&doc)
+            .expect("refresh translation")
+            .expect("user translation survives clear_cache");
+        assert_eq!(
+            tr_after_clear.provider_id,
+            USER_EDITED_TRANSLATION_PROVIDER_ID
+        );
+        assert_eq!(tr_after_clear.lines[0].text, "宿命");
+
+        // 5. Editing line 1's lyric text forks into `manual_lyrics` while preserving line 0 overrides!
+        let forked = engine
+            .apply_line_correction(
+                &doc,
+                &LineCorrectionRequest {
+                    track: track.clone(),
+                    lyric_doc_id: doc.id.clone(),
+                    line_index: 1,
+                    new_text: Some("運命".to_string()),
+                    segments: None,
+                    custom_romaji: None,
+                    translation: None,
+                },
+            )
+            .expect("fork lyric text");
+        assert_ne!(forked.id, doc.id);
+        assert_eq!(forked.source_provider, MANUAL_PROVIDER_ID);
+        assert_eq!(forked.lines[1].text, "運命");
+        assert_eq!(forked.lines[1].start_ms, Some(5_000));
+
+        let ann_forked = engine.annotate_lyrics(&forked).expect("annotate forked");
+        assert_eq!(ann_forked.lines[0].source, AnnotationSource::UserEdited);
+        assert_eq!(ann_forked.lines[0].full_romaji, "sa-da-me");
+        assert_eq!(ann_forked.lines[1].source, AnnotationSource::Offline);
+        assert_eq!(ann_forked.lines[1].full_romaji, "unmei");
+
+        // 6. Resetting line 0 restores offline baseline and clears user translation.
+        engine
+            .reset_line_overrides(&forked, 0)
+            .expect("reset line 0");
+        let ann_reset = engine.annotate_lyrics(&forked).expect("annotate reset");
+        assert_eq!(ann_reset.lines[0].source, AnnotationSource::Offline);
+        assert_eq!(ann_reset.lines[0].full_romaji, "unmei");
+        assert!(engine
+            .refresh_translation_view(&forked)
+            .expect("refresh translation after reset")
+            .is_none());
+        assert!(engine
+            .list_user_override_lines(&forked.id)
+            .expect("list overrides after reset")
+            .is_empty());
     }
 }
