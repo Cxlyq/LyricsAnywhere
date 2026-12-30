@@ -37,6 +37,7 @@ export const en = {
   "common.synced": "Synced",
   "common.plain": "Plain",
   "common.manual": "Manual",
+  "common.edited": "Edited",
   "common.delete": "Delete",
 
   // Lyrics & Manual Search panel
@@ -53,6 +54,40 @@ export const en = {
   "lyrics.manualSearchPlaceholder": "Manual lyrics search keyword...",
   "lyrics.emptyHint":
     "Click any lyric line once loaded to inspect vocabulary and grammar.",
+  "lyrics.lineActionsTitle": "Edit or correct this line (right-click)",
+  "lyrics.contextMenuLabel": "Lyric line actions",
+  "lyrics.ctxEditAll": "Edit & Correct Line...",
+  "lyrics.ctxEditText": "Edit Lyric Text",
+  "lyrics.ctxEditRuby": "Edit Furigana & Romaji",
+  "lyrics.ctxEditTranslation": "Edit Translation",
+  "lyrics.ctxResetLine": "Reset Line Corrections",
+
+  // Line Correction modal
+  "correctionModal.title": "Edit & Correct Lyric Line",
+  "correctionModal.subtitle":
+    "Corrections are stored in protected userdata.db with top priority and survive clearing cache.",
+  "correctionModal.lineBadge": "Line #{num}",
+  "correctionModal.lyricTextLabel": "Lyric Text",
+  "correctionModal.lyricTextHint":
+    "Changing the lyric text forks this song into Manual Lyrics while keeping all timestamps and other lines' corrections.",
+  "correctionModal.rubySectionTitle": "Furigana & Romaji",
+  "correctionModal.rubyPreviewLabel": "Live Preview",
+  "correctionModal.rubyTextChangedHint":
+    "Lyric text changed: leave Furigana blank to re-annotate automatically with Vibrato, or supply a reading below.",
+  "correctionModal.rubyNoKanjiHint":
+    "No Kanji segments detected on this line. You can still set a custom Romaji override below.",
+  "correctionModal.segmentSurface": "Surface",
+  "correctionModal.segmentFurigana": "Furigana (Hiragana)",
+  "correctionModal.segmentFuriganaPlaceholder": "Hiragana reading...",
+  "correctionModal.customRomajiLabel": "Custom Romaji (Optional)",
+  "correctionModal.customRomajiPlaceholder":
+    "Leave blank to auto-compute from Furigana",
+  "correctionModal.translationLabel": "Translation ({lang})",
+  "correctionModal.translationPlaceholder":
+    "Enter corrected translation (clear to remove custom translation override)",
+  "correctionModal.resetBtn": "Reset Line",
+  "correctionModal.saveBtn": "Save Correction",
+  "correctionModal.savingBtn": "Saving...",
 
   // Manual Lyrics Import modal
   "importModal.title": "Import Custom Lyrics",
@@ -271,6 +306,10 @@ export const en = {
   "banner.manualLyricsImportFailed": "Failed to import lyrics: {error}",
   "banner.manualLyricsDeleted": "Removed custom lyrics.",
   "banner.manualLyricsDeleteFailed": "Failed to remove custom lyrics: {error}",
+  "banner.lineCorrectionSaved": "Saved correction for line #{num}.",
+  "banner.lineCorrectionFailed": "Failed to save line correction: {error}",
+  "banner.lineCorrectionReset": "Reset corrections for line #{num}.",
+  "banner.lineCorrectionResetFailed": "Failed to reset line corrections: {error}",
   "banner.proxySaved": "Network proxy updated and persisted.",
   "banner.annotatorSaved": "Japanese dictionary & annotator settings applied.",
   "banner.llmSaved":

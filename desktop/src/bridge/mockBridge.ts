@@ -15,6 +15,7 @@ import {
   type AssetDescriptor,
   type CoreEvent,
   type ExplainLineRequest,
+  type LineCorrectionRequest,
   type LineExplanation,
   type LyricDocument,
   type LyricsPreviewResult,
@@ -364,6 +365,7 @@ export function createMockBridge(): DesktopBridge {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let cancelledExplains = new Set<string>();
   let manualLyricsStore: ManualLyricsSummary[] = [];
+  const mockOverrideLines = new Map<string, Set<number>>();
   let lyricsProviders: LyricsProviderConfig[] = [
     {
       id: "lrclib",
@@ -720,6 +722,113 @@ export function createMockBridge(): DesktopBridge {
         emitCore({ event: "annotationReady", payload: bundle.offlineAnnotation });
         emitCore({ event: "translationReady", payload: bundle.translation });
       }
+    },
+
+    async applyLineCorrection(request: LineCorrectionRequest): Promise<LyricDocument> {
+      const bundle = MOCK_TRACKS[trackIdx];
+      let nextDoc = bundle.lyrics;
+      if (request.newText && request.newText.trim()) {
+        const trimmed = request.newText.trim();
+        const existing = nextDoc.lines.find((l) => l.index === request.lineIndex);
+        if (existing && existing.text !== trimmed) {
+          nextDoc = {
+            ...nextDoc,
+            sourceProvider: "manual",
+            lines: nextDoc.lines.map((l) =>
+              l.index === request.lineIndex ? { ...l, text: trimmed } : l,
+            ),
+          };
+          bundle.lyrics = nextDoc;
+          emitCore({ event: "lyricsLoaded", payload: nextDoc });
+        }
+      }
+      if (request.segments || request.customRomaji) {
+        const updatedLine: AnnotatedLine = {
+          lineIndex: request.lineIndex,
+          source: "userEdited",
+          segments: request.segments ?? [
+            {
+              surface:
+                nextDoc.lines.find((l) => l.index === request.lineIndex)?.text ?? "",
+              romaji: request.customRomaji ?? "",
+              isKanji: false,
+            },
+          ],
+          fullRomaji:
+            request.customRomaji?.trim() ||
+            (request.segments ?? [])
+              .map((s) => s.furigana || s.surface)
+              .join(" "),
+        };
+        const replaceIn = (ann: AnnotationResult): AnnotationResult => ({
+          ...ann,
+          status: "ready",
+          lines: [
+            ...ann.lines.filter((l) => l.lineIndex !== request.lineIndex),
+            updatedLine,
+          ].sort((a, b) => a.lineIndex - b.lineIndex),
+        });
+        bundle.offlineAnnotation = replaceIn(bundle.offlineAnnotation);
+        bundle.refinedAnnotation = replaceIn(bundle.refinedAnnotation);
+        emitCore({
+          event: "annotationReady",
+          payload: annotatorConfig.enableLlmRefinement
+            ? bundle.refinedAnnotation
+            : bundle.offlineAnnotation,
+        });
+      }
+      if (request.translation !== undefined) {
+        const trimmedTr = request.translation.trim();
+        bundle.translation = {
+          ...bundle.translation,
+          lines: trimmedTr
+            ? [
+                ...bundle.translation.lines.filter(
+                  (l) => l.lineIndex !== request.lineIndex,
+                ),
+                { lineIndex: request.lineIndex, text: trimmedTr },
+              ].sort((a, b) => a.lineIndex - b.lineIndex)
+            : bundle.translation.lines.filter(
+                (l) => l.lineIndex !== request.lineIndex,
+              ),
+        };
+        emitCore({ event: "translationReady", payload: bundle.translation });
+      }
+      const set = mockOverrideLines.get(nextDoc.id) ?? new Set<number>();
+      set.add(request.lineIndex);
+      mockOverrideLines.set(nextDoc.id, set);
+      return nextDoc;
+    },
+
+    async resetLineOverrides(lyricDocId: string, lineIndex: number): Promise<void> {
+      const set = mockOverrideLines.get(lyricDocId);
+      set?.delete(lineIndex);
+      const bundle = MOCK_TRACKS[trackIdx];
+      bundle.offlineAnnotation = {
+        ...bundle.offlineAnnotation,
+        lines: bundle.offlineAnnotation.lines.map((l) =>
+          l.lineIndex === lineIndex ? { ...l, source: "offline" } : l,
+        ),
+      };
+      bundle.refinedAnnotation = {
+        ...bundle.refinedAnnotation,
+        lines: bundle.refinedAnnotation.lines.map((l) =>
+          l.lineIndex === lineIndex ? { ...l, source: "offline" } : l,
+        ),
+      };
+      emitCore({
+        event: "annotationReady",
+        payload: annotatorConfig.enableLlmRefinement
+          ? bundle.refinedAnnotation
+          : bundle.offlineAnnotation,
+      });
+      emitCore({ event: "translationReady", payload: bundle.translation });
+    },
+
+    async listUserOverrideLines(lyricDocId: string): Promise<number[]> {
+      return Array.from(mockOverrideLines.get(lyricDocId) ?? []).sort(
+        (a, b) => a - b,
+      );
     },
 
     async explainLine(request: ExplainLineRequest): Promise<LineExplanation> {

@@ -36,7 +36,7 @@ Here is what we are building next (roughly ordered from nearest releases to long
 
 - [x] 📄 **Custom Lyrics Import UI**: Import your own `.lrc` / plain-text lyrics directly in the app (with clear song title & artist binding, live parse preview, and Saved Lyrics management) so niche tracks or fan transcriptions work effortlessly offline.
 - [x] 🔌 **Custom Third-Party Lyrics Providers & Priority Ordering**: Add your own HTTP lyrics APIs, reorder provider priority freely alongside LRCLIB, and follow the open [Custom Lyrics Provider Spec](docs/lyrics-provider-spec.md) to adapt any non-standard source locally.
-- [ ] ✏️ **Right-Click Lyric Corrections**: Right-click any lyric line in **Lyrics & AI Explainer** to hand-edit lyric text, Furigana, Romaji, or translations — saved safely in `userdata.db` and prioritized automatically on every future play.
+- [x] ✏️ **Right-Click Lyric Corrections**: Right-click any lyric line in **Lyrics & AI Explainer** to hand-edit lyric text, Furigana, Romaji, or translations — saved safely in `userdata.db` and prioritized automatically on every future play.
 - [ ] 🌐 **Expanded Multi-Language Learning *(Long-Term)***: Bidirectional **Chinese ↔ Japanese ↔ English** translation, smart source-language routing, and broader language-learning aids beyond Japanese.
 - [ ] 🤖 **Android 16+ App *(Long-Term)***: Native Kotlin + Jetpack Compose mobile client sharing the exact same Rust core with lightweight system floating lyrics.
 

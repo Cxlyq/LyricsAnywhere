@@ -35,6 +35,7 @@ export const ja: MessageCatalog = {
   "common.synced": "同期歌詞",
   "common.plain": "テキスト",
   "common.manual": "手動インポート",
+  "common.edited": "編集済み",
   "common.delete": "削除",
 
   // Lyrics & Manual Search panel
@@ -51,6 +52,40 @@ export const ja: MessageCatalog = {
   "lyrics.manualSearchPlaceholder": "キーワードで歌詞を手動検索...",
   "lyrics.emptyHint":
     "歌詞が読み込まれたら、任意の行をクリックして語彙や文法を解説できます。",
+  "lyrics.lineActionsTitle": "この行を編集・補正（右クリック可）",
+  "lyrics.contextMenuLabel": "歌詞行の操作メニュー",
+  "lyrics.ctxEditAll": "この行を編集・補正...",
+  "lyrics.ctxEditText": "歌詞テキストを編集",
+  "lyrics.ctxEditRuby": "ふりがな・ローマ字を編集",
+  "lyrics.ctxEditTranslation": "翻訳を編集",
+  "lyrics.ctxResetLine": "この行の補正をリセット",
+
+  // Line Correction modal
+  "correctionModal.title": "歌詞行を編集・補正",
+  "correctionModal.subtitle":
+    "補正内容は保護された userdata.db に最優先で保存され、一時キャッシュ削除でも消えません。",
+  "correctionModal.lineBadge": "{num} 行目",
+  "correctionModal.lyricTextLabel": "歌詞テキスト",
+  "correctionModal.lyricTextHint":
+    "歌詞テキストを変更すると、タイムスタンプと他行の補正を維持したまま手動歌詞として保存されます。",
+  "correctionModal.rubySectionTitle": "ふりがな・ローマ字",
+  "correctionModal.rubyPreviewLabel": "ライブプレビュー",
+  "correctionModal.rubyTextChangedHint":
+    "歌詞テキストが変更されました。空欄のまま保存するとローカル辞書で自動再注音されます。",
+  "correctionModal.rubyNoKanjiHint":
+    "この行に漢字セグメントは見つかりませんでした。下欄でローマ字を手動指定できます。",
+  "correctionModal.segmentSurface": "表記",
+  "correctionModal.segmentFurigana": "ふりがな（ひらがな）",
+  "correctionModal.segmentFuriganaPlaceholder": "ひらがな読みを入力...",
+  "correctionModal.customRomajiLabel": "カスタムローマ字（任意）",
+  "correctionModal.customRomajiPlaceholder":
+    "空欄にするとふりがなから自動生成します",
+  "correctionModal.translationLabel": "翻訳（{lang}）",
+  "correctionModal.translationPlaceholder":
+    "この行の翻訳を入力（空欄で保存するとカスタム翻訳を解除）",
+  "correctionModal.resetBtn": "リセット",
+  "correctionModal.saveBtn": "補正を保存",
+  "correctionModal.savingBtn": "保存中...",
 
   // Manual Lyrics Import modal
   "importModal.title": "カスタム歌詞をインポート",
@@ -265,6 +300,10 @@ export const ja: MessageCatalog = {
   "banner.manualLyricsImportFailed": "歌詞のインポートに失敗しました：{error}",
   "banner.manualLyricsDeleted": "カスタム歌詞を削除しました。",
   "banner.manualLyricsDeleteFailed": "カスタム歌詞の削除に失敗しました：{error}",
+  "banner.lineCorrectionSaved": "{num} 行目の補正を保存しました。",
+  "banner.lineCorrectionFailed": "歌詞補正の保存に失敗しました：{error}",
+  "banner.lineCorrectionReset": "{num} 行目の補正をリセットしました。",
+  "banner.lineCorrectionResetFailed": "補正のリセットに失敗しました：{error}",
   "banner.proxySaved": "ネットワークプロキシ設定を保存しました。",
   "banner.annotatorSaved": "日本語辞書・注音設定を適用しました。",
   "banner.llmSaved":

@@ -78,6 +78,21 @@ pub struct LineRubyOverride {
     pub segments: Vec<RubySegment>,
 }
 
+/// User-authored Furigana / Romaji correction persisted in `userdata.db` (highest priority).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserAnnotationOverride {
+    /// Associated [`crate::lyrics::LyricDocument`] ID.
+    pub lyric_doc_id: String,
+    /// Zero-based line index.
+    pub line_index: u32,
+    /// Corrected ruby segments whose concatenated `surface` equals the lyric line text.
+    pub segments: Vec<RubySegment>,
+    /// Optional explicit Romaji string; when `None`, Romaji is auto-computed from `segments`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_romaji: Option<String>,
+}
+
 /// Output of annotating an entire [`crate::lyrics::LyricDocument`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

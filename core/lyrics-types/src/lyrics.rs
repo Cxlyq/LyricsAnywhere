@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ja::RubySegment;
 use crate::media::TrackIdentity;
 
 /// Optional word/syllable-level timing for karaoke or enhanced LRC (`<mm:ss.xx>`).
@@ -223,6 +224,45 @@ pub struct LyricsProviderTestResult {
     /// First non-empty lyric line preview, if matched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_line: Option<String>,
+}
+
+/// User-authored translation override for a single lyric line persisted in `userdata.db`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserTranslationOverride {
+    /// Associated [`LyricDocument`] ID.
+    pub lyric_doc_id: String,
+    /// Target language code (e.g. `"zh-CN"`).
+    pub target_lang: String,
+    /// Zero-based line index.
+    pub line_index: u32,
+    /// User-corrected translation text.
+    pub text: String,
+}
+
+/// Unified user correction request for editing a single lyric line's text, Furigana/Romaji,
+/// and/or translation from the desktop or mobile UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineCorrectionRequest {
+    /// Track metadata owning the active lyric document.
+    pub track: TrackIdentity,
+    /// Content ID of the active [`LyricDocument`].
+    pub lyric_doc_id: String,
+    /// Zero-based index of the lyric line being edited.
+    pub line_index: u32,
+    /// Optional updated lyric text (forks the song into `manual_lyrics` when changed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_text: Option<String>,
+    /// Optional user-edited Ruby segments (concatenated `surface` must match final line text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<RubySegment>>,
+    /// Optional explicit custom Romaji override (`None` or blank auto-computes from segments).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_romaji: Option<String>,
+    /// Optional user-edited translation text (empty string clears any user translation override).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
 }
 
 fn default_true() -> bool {

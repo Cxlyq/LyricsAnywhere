@@ -8,10 +8,10 @@ use std::sync::Arc;
 use lyrics_core::LyricsEngine;
 use lyrics_types::{
     AnnotationResult, AnnotatorConfig, AssetDescriptor, CacheScope, CoreError, CoreEvent,
-    CoreResult, ErrorCode, ExplainLineRequest, LineExplanation, LlmConnectivityResult, LlmProfile,
-    LyricDocument, LyricsPreviewResult, LyricsProviderConfig, LyricsProviderTestResult,
-    LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery, NetConfig, StorageStats,
-    TrackIdentity, TranslationResult, TranslatorConfig,
+    CoreResult, ErrorCode, ExplainLineRequest, LineCorrectionRequest, LineExplanation,
+    LlmConnectivityResult, LlmProfile, LyricDocument, LyricsPreviewResult, LyricsProviderConfig,
+    LyricsProviderTestResult, LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery,
+    NetConfig, StorageStats, TrackIdentity, TranslatorConfig,
 };
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
@@ -166,6 +166,75 @@ pub fn delete_manual_lyrics(
         });
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn apply_line_correction(
+    state: State<'_, AppState>,
+    request: LineCorrectionRequest,
+) -> CoreResult<LyricDocument> {
+    let doc = state
+        .hydration
+        .read()
+        .map_err(|_| CoreError::new(ErrorCode::InternalError, "Hydration lock poisoned"))?
+        .lyrics
+        .clone()
+        .filter(|d| d.id == request.lyric_doc_id)
+        .ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::LyricsNotFound,
+                "Requested lyric document is not currently active",
+            )
+        })?;
+
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || engine.apply_line_correction(&doc, &request))
+        .await
+        .map_err(|err| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                format!("Line correction task panicked: {err}"),
+            )
+        })?
+}
+
+#[tauri::command]
+pub async fn reset_line_overrides(
+    state: State<'_, AppState>,
+    lyric_doc_id: String,
+    line_index: u32,
+) -> CoreResult<()> {
+    let doc = state
+        .hydration
+        .read()
+        .map_err(|_| CoreError::new(ErrorCode::InternalError, "Hydration lock poisoned"))?
+        .lyrics
+        .clone()
+        .filter(|d| d.id == lyric_doc_id)
+        .ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::LyricsNotFound,
+                "Requested lyric document is not currently active",
+            )
+        })?;
+
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || engine.reset_line_overrides(&doc, line_index))
+        .await
+        .map_err(|err| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                format!("Reset line override task panicked: {err}"),
+            )
+        })?
+}
+
+#[tauri::command]
+pub fn list_user_override_lines(
+    state: State<'_, AppState>,
+    lyric_doc_id: String,
+) -> CoreResult<Vec<u32>> {
+    state.engine.list_user_override_lines(&lyric_doc_id)
 }
 
 #[tauri::command]
@@ -445,15 +514,7 @@ pub fn save_active_translator(
             if let Ok(mut cache) = state.hydration.write() {
                 cache.translation = None;
             }
-            state
-                .engine
-                .emit(CoreEvent::TranslationReady(TranslationResult {
-                    lyric_doc_id: doc.id,
-                    provider_id: "none".to_string(),
-                    target_lang: updated.target_lang,
-                    lines: Vec::new(),
-                    ruby_overrides: None,
-                }));
+            let _ = state.engine.refresh_translation_view(&doc);
         }
     }
 

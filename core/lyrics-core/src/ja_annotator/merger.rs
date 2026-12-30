@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use lyrics_types::{
     AnnotatedLine, AnnotationResult, AnnotationSource, AnnotationStatus, LineRubyOverride,
-    LyricLine, RomajiStyle, RubySegment,
+    LyricLine, RomajiStyle, RubySegment, UserAnnotationOverride,
 };
 
 use crate::ja_annotator::kana::{contains_kanji, kana_to_romaji, katakana_to_hiragana};
@@ -73,6 +73,114 @@ pub fn merge_llm_overrides(
         },
         lines: merged_lines,
     }
+}
+
+/// Applies top-priority user-authored Furigana/Romaji corrections (`AnnotationSource::UserEdited`)
+/// onto a baseline [`AnnotationResult`].
+///
+/// Works even when the baseline is degraded (`DictionaryNotReady` / `NotApplicable`) so users
+/// can still manually annotate specific lines without waiting for an offline dictionary.
+pub fn merge_user_overrides(
+    base: &AnnotationResult,
+    original_lines: &[LyricLine],
+    overrides: &[UserAnnotationOverride],
+    style: RomajiStyle,
+) -> AnnotationResult {
+    if overrides.is_empty() {
+        return base.clone();
+    }
+
+    let orig_by_idx: HashMap<u32, &str> = original_lines
+        .iter()
+        .map(|l| (l.index, l.text.as_str()))
+        .collect();
+
+    let override_by_idx: HashMap<u32, &UserAnnotationOverride> =
+        overrides.iter().map(|o| (o.line_index, o)).collect();
+
+    let mut base_by_idx: HashMap<u32, AnnotatedLine> = base
+        .lines
+        .iter()
+        .cloned()
+        .map(|l| (l.line_index, l))
+        .collect();
+
+    let mut applied_any = false;
+    for (line_idx, ov) in override_by_idx {
+        let Some(&expected_text) = orig_by_idx.get(&line_idx) else {
+            continue;
+        };
+        if let Some(edited) = build_user_edited_line(ov, expected_text, style) {
+            base_by_idx.insert(line_idx, edited);
+            applied_any = true;
+        }
+    }
+
+    if !applied_any {
+        return base.clone();
+    }
+
+    let mut merged_lines: Vec<AnnotatedLine> = base_by_idx.into_values().collect();
+    merged_lines.sort_by_key(|l| l.line_index);
+
+    AnnotationResult {
+        lyric_doc_id: base.lyric_doc_id.clone(),
+        status: AnnotationStatus::Ready,
+        lines: merged_lines,
+    }
+}
+
+/// Validates and normalizes a [`UserAnnotationOverride`] against `expected_text`.
+pub fn build_user_edited_line(
+    patch: &UserAnnotationOverride,
+    expected_text: &str,
+    style: RomajiStyle,
+) -> Option<AnnotatedLine> {
+    if patch.segments.is_empty() {
+        return None;
+    }
+
+    let reconstructed: String = patch.segments.iter().map(|s| s.surface.as_str()).collect();
+    if reconstructed != expected_text {
+        return None;
+    }
+
+    let mut normalized_segments = Vec::with_capacity(patch.segments.len());
+    for seg in &patch.segments {
+        let is_kanji = seg.is_kanji || contains_kanji(&seg.surface);
+        let furigana = seg
+            .furigana
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .map(katakana_to_hiragana);
+        let reading_for_romaji = furigana.as_deref().unwrap_or(seg.surface.as_str());
+        let romaji = kana_to_romaji(reading_for_romaji, style);
+
+        normalized_segments.push(RubySegment {
+            surface: seg.surface.clone(),
+            furigana,
+            romaji,
+            is_kanji,
+        });
+    }
+
+    let full_romaji = patch
+        .full_romaji
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            join_romaji_tokens(normalized_segments.iter().map(|s| s.romaji.as_str()))
+        });
+
+    Some(AnnotatedLine {
+        line_index: patch.line_index,
+        segments: normalized_segments,
+        full_romaji,
+        source: AnnotationSource::UserEdited,
+    })
 }
 
 fn validate_and_build_override(
