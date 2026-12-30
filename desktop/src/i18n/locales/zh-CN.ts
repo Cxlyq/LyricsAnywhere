@@ -175,6 +175,37 @@ export const zhCN: MessageCatalog = {
   "network.storedInKeychain": "已安全存储于系统凭据库",
   "network.saveTranslator": "保存翻译配置",
 
+  "network.lyricsSourcesTitle": "歌词供应源与优先级",
+  "network.lyricsSourcesDesc":
+    "未命中手动导入歌词时，按从上到下（#1 优先）依次检索。可按 docs/lyrics-provider-spec.zh-CN.md 规范接入第三方自定义 HTTP 适配源。",
+  "network.lyricsSourcesAddBtn": "添加自定义源",
+  "network.lyricsSourcesSaveBtn": "保存源与优先级",
+  "network.lyricsSourcesBuiltIn": "内置",
+  "network.lyricsSourcesCustom": "自定义 HTTP",
+  "network.lyricsSourcesMoveUp": "上移优先级",
+  "network.lyricsSourcesMoveDown": "下移优先级",
+  "network.lyricsSourcesEdit": "编辑",
+  "network.lyricsSourcesTest": "测试",
+  "network.lyricsSourcesFormAddTitle": "新增自定义歌词源",
+  "network.lyricsSourcesFormEditTitle": "编辑自定义歌词源",
+  "network.lyricsSourcesName": "显示名称",
+  "network.lyricsSourcesNamePlaceholder": "例如：本地网易云适配服务",
+  "network.lyricsSourcesBaseUrl": "基础地址 Base URL（HTTP 协议 v1）",
+  "network.lyricsSourcesBaseUrlPlaceholder": "http://127.0.0.1:8787",
+  "network.lyricsSourcesAuthHeader": "自定义鉴权请求头（可选）",
+  "network.lyricsSourcesAuthHeaderPlaceholder": "留空默认使用 Authorization: Bearer",
+  "network.lyricsSourcesApiKey": "API 密钥（可选）",
+  "network.lyricsSourcesSupportsSearch":
+    "支持手动关键词搜词（/v1/search 与 /v1/lyrics/{id}）",
+  "network.lyricsSourcesConfirmBtn": "加入列表",
+  "network.lyricsSourcesTesting": "正在探测歌词源...",
+  "network.lyricsSourcesTestMatched":
+    "连接正常（{ms} ms）· 命中 {count} 行（{mode}）· {sample}",
+  "network.lyricsSourcesTestNoMatch":
+    "连接正常（{ms} ms）· 协议合法（测试曲目未命中，回退正常）",
+  "network.lyricsSourcesTestFailed": "探测失败：{error}",
+  "network.lyricsSourcesInvalidForm": "请填写显示名称与合法的 http(s) 基础地址。",
+
   // Assets & Storage tab
   "assets.autoTitle": "日语词典自动内存管理",
   "assets.autoDesc":
@@ -233,6 +264,8 @@ export const zhCN: MessageCatalog = {
   "banner.annotatorSaved": "日语词典与注音设置已生效。",
   "banner.llmSaved": "模型配置已保存（密钥已加密存入系统凭据管理器）。",
   "banner.translatorSaved": "歌词翻译服务设置已保存。",
+  "banner.lyricsProvidersSaved": "歌词供应源与优先级顺序已保存。",
+  "banner.lyricsProvidersSaveFailed": "保存歌词供应源失败：{error}",
   "banner.cacheCleared": "已清理 {scope} 缓存。",
   "banner.actionCompleted": "{action}已完成。",
   "banner.actionFailed": "{action}失败：{error}",

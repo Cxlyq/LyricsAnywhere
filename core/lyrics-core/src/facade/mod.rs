@@ -10,9 +10,10 @@ use lyrics_types::{
     AnnotationResult, AnnotationStatus, AnnotatorConfig, AssetDescriptor, AssetKind, AssetState,
     CacheScope, CoreConfig, CoreError, CoreEvent, CoreResult, ErrorCode, ExplainLineRequest,
     IndexedText, LineExplanation, LineRubyOverride, LlmConnectivityResult, LlmProfile,
-    LyricDocument, LyricsPreviewResult, LyricsQuery, LyricsSearchCandidate, ManualLyricsSummary,
-    ManualSearchQuery, MediaPlaybackInput, NetConfig, RomajiStyle, StorageStats, SyncSnapshot,
-    TrackIdentity, TranslateRequest, TranslationResult, TranslatorConfig,
+    LyricDocument, LyricsPreviewResult, LyricsProviderConfig, LyricsProviderTestResult,
+    LyricsQuery, LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery, MediaPlaybackInput,
+    NetConfig, RomajiStyle, StorageStats, SyncSnapshot, TrackIdentity, TranslateRequest,
+    TranslationResult, TranslatorConfig,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -23,7 +24,10 @@ use crate::ja_annotator::{
     OFFLINE_ANNOTATOR_VERSION,
 };
 use crate::llm::{build_llm_provider, LlmProvider, LyricExplainer};
-use crate::lyrics::{LyricProvider, LyricsService};
+use crate::lyrics::{
+    build_providers_from_configs, build_single_provider, compute_track_fingerprint, LyricProvider,
+    LyricsService,
+};
 use crate::media_sync::{Clock, MediaSyncEngine, SyncStepOutcome, DEFAULT_TRACK_DEBOUNCE_MS};
 use crate::net::NetClient;
 use crate::storage::StorageManager;
@@ -86,7 +90,12 @@ impl LyricsEngine {
         let ja_annotator = JapaneseAnnotator::new();
         let explainer = LyricExplainer::new(storage.clone(), listener.clone());
         let translator = TranslationService::new(storage.clone());
-        let lyrics = LyricsService::new(storage.clone(), net.clone());
+        let initial_providers = if config.lyrics_providers.is_empty() {
+            build_providers_from_configs(&lyrics_types::default_lyrics_providers(), &net)?
+        } else {
+            build_providers_from_configs(&config.lyrics_providers, &net)?
+        };
+        let lyrics = LyricsService::with_providers(storage.clone(), initial_providers);
         let media_sync = MediaSyncEngine::with_clock(clock.clone(), debounce_ms);
         Ok(Self {
             config: RwLock::new(config),
@@ -629,6 +638,71 @@ impl LyricsEngine {
         self.lyrics.register_provider(provider)
     }
 
+    /// Validates and hot-reloads the ordered remote lyrics provider list (built-in LRCLIB + custom HTTP).
+    pub fn update_lyrics_providers(&self, providers: Vec<LyricsProviderConfig>) -> CoreResult<()> {
+        let built = build_providers_from_configs(&providers, &self.net)?;
+        self.lyrics.replace_providers(built)?;
+        let mut guard = self
+            .config
+            .write()
+            .map_err(|_| CoreError::new(ErrorCode::InternalError, "Engine config lock poisoned"))?;
+        guard.lyrics_providers = providers;
+        Ok(())
+    }
+
+    /// Probes a single [`LyricsProviderConfig`] against a well-known track to verify connectivity
+    /// and compliance with the LyricsAnywhere lyrics provider contract.
+    pub async fn test_lyrics_provider(
+        &self,
+        provider_cfg: &LyricsProviderConfig,
+        cancel: &CancellationToken,
+    ) -> CoreResult<LyricsProviderTestResult> {
+        let provider = build_single_provider(provider_cfg, self.net.clone())?;
+        let probe_track = TrackIdentity {
+            title: "夜に駆ける".to_string(),
+            artist: "YOASOBI".to_string(),
+            album: Some("THE BOOK".to_string()),
+            duration_ms: Some(261_000),
+            source_app: "probe".to_string(),
+        };
+        let fp = compute_track_fingerprint(&probe_track);
+        let query = LyricsQuery {
+            track: probe_track,
+            force_refresh: true,
+            preferred_provider: Some(provider.id().to_string()),
+        };
+
+        let started = Instant::now();
+        let maybe_doc = provider.fetch_best(&query, &fp, cancel).await?;
+        let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+        match maybe_doc {
+            Some(doc) => {
+                let sample_line = doc
+                    .lines
+                    .iter()
+                    .find(|l| !l.text.trim().is_empty())
+                    .map(|l| l.text.clone());
+                Ok(LyricsProviderTestResult {
+                    provider_id: provider.id().to_string(),
+                    latency_ms,
+                    matched: true,
+                    is_synced: doc.is_synced,
+                    line_count: u32::try_from(doc.lines.len()).unwrap_or(u32::MAX),
+                    sample_line,
+                })
+            }
+            None => Ok(LyricsProviderTestResult {
+                provider_id: provider.id().to_string(),
+                latency_ms,
+                matched: false,
+                is_synced: false,
+                line_count: 0,
+                sample_line: None,
+            }),
+        }
+    }
+
     /// Fetches lyrics across the L0 -> L1 -> L2 waterfall, binds them if active, and emits [`CoreEvent::LyricsLoaded`].
     pub async fn fetch_lyrics(
         &self,
@@ -959,6 +1033,7 @@ mod tests {
             active_translator: None,
             llm_profiles: Vec::new(),
             default_llm_profile_id: None,
+            lyrics_providers: lyrics_types::default_lyrics_providers(),
         }
     }
 

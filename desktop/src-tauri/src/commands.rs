@@ -9,8 +9,9 @@ use lyrics_core::LyricsEngine;
 use lyrics_types::{
     AnnotationResult, AnnotatorConfig, AssetDescriptor, CacheScope, CoreError, CoreEvent,
     CoreResult, ErrorCode, ExplainLineRequest, LineExplanation, LlmConnectivityResult, LlmProfile,
-    LyricDocument, LyricsPreviewResult, LyricsSearchCandidate, ManualLyricsSummary,
-    ManualSearchQuery, NetConfig, StorageStats, TrackIdentity, TranslationResult, TranslatorConfig,
+    LyricDocument, LyricsPreviewResult, LyricsProviderConfig, LyricsProviderTestResult,
+    LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery, NetConfig, StorageStats,
+    TrackIdentity, TranslationResult, TranslatorConfig,
 };
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
@@ -379,6 +380,39 @@ pub fn save_llm_profiles(
         .update_llm_profiles(merged, default_profile_id)?;
     let updated = state.engine.config()?;
     config_store::persist_core_config(state.data_dir(), &updated)
+}
+
+#[tauri::command]
+pub fn save_lyrics_providers(
+    state: State<'_, AppState>,
+    providers: Vec<LyricsProviderConfig>,
+) -> CoreResult<()> {
+    let existing = state.engine.config()?;
+    let merged =
+        config_store::merge_existing_lyrics_provider_secrets(&existing.lyrics_providers, providers);
+    state.engine.update_lyrics_providers(merged)?;
+    let updated = state.engine.config()?;
+    config_store::persist_core_config(state.data_dir(), &updated)
+}
+
+#[tauri::command]
+pub async fn test_lyrics_provider(
+    state: State<'_, AppState>,
+    provider: LyricsProviderConfig,
+) -> CoreResult<LyricsProviderTestResult> {
+    let existing = state.engine.config()?;
+    let merged = config_store::merge_existing_lyrics_provider_secrets(
+        &existing.lyrics_providers,
+        vec![provider],
+    );
+    let target = merged.into_iter().next().ok_or_else(|| {
+        CoreError::new(
+            ErrorCode::InvalidConfig,
+            "No lyrics provider provided for test",
+        )
+    })?;
+    let cancel = CancellationToken::new();
+    state.engine.test_lyrics_provider(&target, &cancel).await
 }
 
 #[tauri::command]

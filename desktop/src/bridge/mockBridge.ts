@@ -18,6 +18,8 @@ import {
   type LineExplanation,
   type LyricDocument,
   type LyricsPreviewResult,
+  type LyricsProviderConfig,
+  type LyricsProviderTestResult,
   type ManualLyricsSummary,
   type NetConfig,
   type PlaybackStatus,
@@ -362,6 +364,17 @@ export function createMockBridge(): DesktopBridge {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let cancelledExplains = new Set<string>();
   let manualLyricsStore: ManualLyricsSummary[] = [];
+  let lyricsProviders: LyricsProviderConfig[] = [
+    {
+      id: "lrclib",
+      displayName: "LRCLIB (Built-in)",
+      kind: "builtInLrclib",
+      enabled: true,
+      priority: 0,
+      baseUrl: "https://lrclib.net",
+      supportsSearch: true,
+    },
+  ];
 
   function emitCore(event: CoreEvent): void {
     for (const listener of coreListeners) {
@@ -864,6 +877,18 @@ export function createMockBridge(): DesktopBridge {
           llmProfileId: "gemini-flash",
           includeRubyRefinement: annotatorConfig.enableLlmRefinement,
         },
+        lyricsProviders: lyricsProviders.map((p) => ({
+          id: p.id,
+          displayName: p.displayName,
+          kind: p.kind,
+          enabled: p.enabled,
+          priority: p.priority,
+          baseUrl: p.baseUrl,
+          authHeaderName: p.authHeaderName,
+          hasApiKey: Boolean(p.apiKey?.trim()),
+          apiKeyMasked: p.apiKey?.trim() ? "****mock" : undefined,
+          supportsSearch: p.supportsSearch,
+        })),
       };
     },
 
@@ -897,6 +922,23 @@ export function createMockBridge(): DesktopBridge {
     },
 
     async saveLlmProfiles() {},
+    async saveLyricsProviders(nextProviders) {
+      lyricsProviders = nextProviders.map((p, idx) => ({
+        ...p,
+        priority: idx,
+      }));
+    },
+    async testLyricsProvider(provider): Promise<LyricsProviderTestResult> {
+      await new Promise((r) => setTimeout(r, 180));
+      return {
+        providerId: provider.id,
+        latencyMs: 92,
+        matched: true,
+        isSynced: true,
+        lineCount: 4,
+        sampleLine: "沈むように溶けてゆくように",
+      };
+    },
     async saveActiveTranslator(_translator, nextLang) {
       if (nextLang) targetLang = nextLang;
     },

@@ -35,7 +35,7 @@
 以下是我们接下来的功能演进方向（大致按由近及远的落地顺序排列，开发者详细任务拆分见 [docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)）：
 
 - [x] 📄 **用户自定义歌词导入界面**：直接在软件中导入本地 `.lrc` 或纯文本歌词（支持指定清晰的歌名与歌手、实时解析预览及已导入歌词管理），冷门曲目与自制歌词也能轻松离线匹配。
-- [ ] 🔌 **第三方歌词源接入与优先级排序**：允许自由添加多个自定义第三方歌词 API 并排序检索优先级；同时提供清晰的开放数据结构规范，方便用户将非标准歌词源在本地轻量适配后直接喂给软件。
+- [x] 🔌 **第三方歌词源接入与优先级排序**：自由添加多个自定义第三方歌词 API 并与 LRCLIB 统一排序检索优先级；提供开放的 [第三方歌词源协议规范](docs/lyrics-provider-spec.zh-CN.md) 与本地适配脚本模板，方便将非标准源本地转换后喂给软件。
 - [ ] ✏️ **右键歌词人工校正**：在「歌词与 AI 精讲」列表中右键任意一句歌词，即可手动修正原文、平假名振假名、罗马音或译文；校正结果独立保存在受保护的 `userdata.db` 中，后续播放自动优先命中。
 - [ ] 🌐 **多语言学习与中日英互译增强（远期展望）**：面向更广泛的跨语种听歌场景，支持中文、日文、英文之间的灵活互译与智能源语言适配。
 - [ ] 🤖 **Android 16+ 客户端开发（远期展望）**：基于 Kotlin + Jetpack Compose 与同一套 Rust 核心引擎，把轻量悬浮歌词与歌词学习体验带到手机端。
@@ -100,7 +100,7 @@
 1. **[docs/PRD-and-standards.zh-CN.md](docs/PRD-and-standards.zh-CN.md)** ([English](docs/PRD-and-standards.md))：完整软件需求、系统架构、跨平台策略、编码规范、双语文档规则与 Git 分支管理规则
 2. **[docs/core-contract.zh-CN.md](docs/core-contract.zh-CN.md)** ([English](docs/core-contract.md))：Core 各解耦模块职责、FFI 兼容性铁律与 v1 输入输出契约
 3. **[docs/client-bridge-contract.zh-CN.md](docs/client-bridge-contract.zh-CN.md)** ([English](docs/client-bridge-contract.md))：全端通用前后端桥接契约与播放/暂停/切歌时序规范（平台专属规范：[Windows 11](docs/platforms/windows.zh-CN.md) · [Linux](docs/platforms/linux.zh-CN.md)）
-4. **[docs/desktop-ui-guidelines.zh-CN.md](docs/desktop-ui-guidelines.zh-CN.md)** ([English](docs/desktop-ui-guidelines.md)) 与 **[docs/overlay-css-customization.zh-CN.md](docs/overlay-css-customization.zh-CN.md)** ([English](docs/overlay-css-customization.md))：桌面端 UI 设计准则、语义 Token 与悬浮窗外部 `custom-overlay.css` 定制参考
+4. **[docs/desktop-ui-guidelines.zh-CN.md](docs/desktop-ui-guidelines.zh-CN.md)** ([English](docs/desktop-ui-guidelines.md))、**[docs/overlay-css-customization.zh-CN.md](docs/overlay-css-customization.zh-CN.md)** ([English](docs/overlay-css-customization.md)) 与 **[docs/lyrics-provider-spec.zh-CN.md](docs/lyrics-provider-spec.zh-CN.md)** ([English](docs/lyrics-provider-spec.md))：桌面端 UI 设计准则、外部 `custom-overlay.css` 定制与第三方自定义歌词源 HTTP 协议规范
 5. **[docs/TODO.zh-CN.md](docs/TODO.zh-CN.md)** ([English](docs/TODO.md))：实时更新的里程碑进度、开发者详细待办清单与交接记录
 
 ---

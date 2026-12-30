@@ -35,7 +35,7 @@ Ever been vibing to a Japanese track on Spotify wishing you had floating desktop
 Here is what we are building next (roughly ordered from nearest releases to long-term milestones — see [docs/TODO.md](docs/TODO.md) for the full developer breakdown):
 
 - [x] 📄 **Custom Lyrics Import UI**: Import your own `.lrc` / plain-text lyrics directly in the app (with clear song title & artist binding, live parse preview, and Saved Lyrics management) so niche tracks or fan transcriptions work effortlessly offline.
-- [ ] 🔌 **Custom Third-Party Lyrics Providers & Priority Ordering**: Add your own HTTP lyrics APIs, reorder provider priority freely alongside LRCLIB, and follow a clean open adapter spec so you can locally adapt any non-standard source into LyricsAnywhere.
+- [x] 🔌 **Custom Third-Party Lyrics Providers & Priority Ordering**: Add your own HTTP lyrics APIs, reorder provider priority freely alongside LRCLIB, and follow the open [Custom Lyrics Provider Spec](docs/lyrics-provider-spec.md) to adapt any non-standard source locally.
 - [ ] ✏️ **Right-Click Lyric Corrections**: Right-click any lyric line in **Lyrics & AI Explainer** to hand-edit lyric text, Furigana, Romaji, or translations — saved safely in `userdata.db` and prioritized automatically on every future play.
 - [ ] 🌐 **Expanded Multi-Language Learning *(Long-Term)***: Bidirectional **Chinese ↔ Japanese ↔ English** translation, smart source-language routing, and broader language-learning aids beyond Japanese.
 - [ ] 🤖 **Android 16+ App *(Long-Term)***: Native Kotlin + Jetpack Compose mobile client sharing the exact same Rust core with lightweight system floating lyrics.
@@ -100,7 +100,7 @@ Before making any code changes, every contributor or agent session **must** read
 1. **[docs/PRD-and-standards.md](docs/PRD-and-standards.md)** ([简体中文](docs/PRD-and-standards.zh-CN.md)): Full software requirements, system architecture, platform strategy, coding standards, bilingual docs rule, and Git workflow.
 2. **[docs/core-contract.md](docs/core-contract.md)** ([简体中文](docs/core-contract.zh-CN.md)): Core module boundaries, FFI/IPC compatibility rules, and frozen v1 I/O contracts.
 3. **[docs/client-bridge-contract.md](docs/client-bridge-contract.md)** ([简体中文](docs/client-bridge-contract.zh-CN.md)): Cross-platform frontend/backend bridge contract, wire schemas, and playback/pause/track-switch sequence models (platform specs: [Windows 11](docs/platforms/windows.md) · [Linux](docs/platforms/linux.md)).
-4. **[docs/desktop-ui-guidelines.md](docs/desktop-ui-guidelines.md)** ([简体中文](docs/desktop-ui-guidelines.zh-CN.md)) & **[docs/overlay-css-customization.md](docs/overlay-css-customization.md)** ([简体中文](docs/overlay-css-customization.zh-CN.md)): Desktop visual design guidelines, semantic tokens, and external `custom-overlay.css` theming reference.
+4. **[docs/desktop-ui-guidelines.md](docs/desktop-ui-guidelines.md)** ([简体中文](docs/desktop-ui-guidelines.zh-CN.md)), **[docs/overlay-css-customization.md](docs/overlay-css-customization.md)** ([简体中文](docs/overlay-css-customization.zh-CN.md)), & **[docs/lyrics-provider-spec.md](docs/lyrics-provider-spec.md)** ([简体中文](docs/lyrics-provider-spec.zh-CN.md)): Desktop visual guidelines, external `custom-overlay.css` theming, and Custom Lyrics Provider HTTP Protocol v1 spec.
 5. **[docs/TODO.md](docs/TODO.md)** ([简体中文](docs/TODO.zh-CN.md)): Live milestone checklist, detailed developer roadmap, and handoff log.
 
 ---

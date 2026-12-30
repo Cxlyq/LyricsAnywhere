@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use lyrics_core::LyricsEngine;
 use lyrics_types::{
     AnnotationResult, AnnotatorConfig, CoreError, CoreResult, ErrorCode, LlmKind, LyricDocument,
-    NetConfig, SyncSnapshot, TrackIdentity, TranslationResult, TranslatorConfig,
-    CONTRACT_SCHEMA_VERSION,
+    LyricsProviderKind, NetConfig, SyncSnapshot, TrackIdentity, TranslationResult,
+    TranslatorConfig, CONTRACT_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -203,6 +203,35 @@ pub enum TranslatorView {
     },
 }
 
+/// Masked view of a [`lyrics_types::LyricsProviderConfig`] safe to return to WebViews.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsProviderView {
+    /// Stable provider identifier.
+    pub id: String,
+    /// Display name.
+    pub display_name: String,
+    /// Built-in LRCLIB or custom HTTP provider.
+    pub kind: LyricsProviderKind,
+    /// Whether this provider is active in the waterfall.
+    pub enabled: bool,
+    /// Waterfall priority (lower runs first).
+    pub priority: u32,
+    /// Base URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// Optional custom auth header name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_header_name: Option<String>,
+    /// Whether an API key is configured.
+    pub has_api_key: bool,
+    /// Masked API key hint (never plaintext).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_masked: Option<String>,
+    /// Whether `/v1/search` and `/v1/lyrics/{candidateId}` are supported.
+    pub supports_search: bool,
+}
+
 /// Sanitized settings view returned to the Settings UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -221,6 +250,9 @@ pub struct CoreSettingsView {
     /// Optional masked active translator view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_translator: Option<TranslatorView>,
+    /// Ordered remote lyrics providers with API keys masked.
+    #[serde(default)]
+    pub lyrics_providers: Vec<LyricsProviderView>,
 }
 
 /// Complete bootstrap snapshot returned when any desktop window mounts.
@@ -445,6 +477,26 @@ impl AppState {
             },
         });
 
+        let lyrics_providers = cfg
+            .lyrics_providers
+            .iter()
+            .map(|p| {
+                let raw_key = p.api_key.as_deref().unwrap_or_default();
+                LyricsProviderView {
+                    id: p.id.clone(),
+                    display_name: p.display_name.clone(),
+                    kind: p.kind,
+                    enabled: p.enabled,
+                    priority: p.priority,
+                    base_url: p.base_url.clone(),
+                    auth_header_name: p.auth_header_name.clone(),
+                    has_api_key: !raw_key.trim().is_empty(),
+                    api_key_masked: mask_secret(raw_key),
+                    supports_search: p.supports_search,
+                }
+            })
+            .collect();
+
         Ok(CoreSettingsView {
             network: cfg.network,
             annotator: cfg.annotator,
@@ -452,6 +504,7 @@ impl AppState {
             default_llm_profile_id: cfg.default_llm_profile_id,
             llm_profiles,
             active_translator,
+            lyrics_providers,
         })
     }
 }
@@ -593,6 +646,7 @@ mod tests {
             default_llm_profile_id: None,
             llm_profiles: Vec::new(),
             active_translator: None,
+            lyrics_providers: Vec::new(),
         };
         let json = serde_json::to_string(&view).expect("serialize CoreSettingsView");
         assert!(json.contains("\"preferredDictionaryId\":\"ja-ipadic-v1\""));

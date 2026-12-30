@@ -6,22 +6,26 @@
 //! - **L1**: Built-in [`LrclibProvider`] (open-source synced lyrics)
 //! - **L2**: Pluggable custom [`LyricProvider`] implementations registered at runtime
 
+pub mod custom_http;
 pub mod lrc_parser;
 pub mod lrclib;
 pub mod normalizer;
 pub mod provider;
 
+use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 
 use lyrics_types::{
-    CoreError, CoreResult, ErrorCode, LyricDocument, LyricsPreviewResult, LyricsQuery,
-    LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery, TrackIdentity,
+    CoreError, CoreResult, ErrorCode, LyricDocument, LyricsPreviewResult, LyricsProviderConfig,
+    LyricsProviderKind, LyricsQuery, LyricsSearchCandidate, ManualLyricsSummary, ManualSearchQuery,
+    TrackIdentity,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::net::NetClient;
 use crate::storage::StorageManager;
 
+pub use self::custom_http::CustomHttpLyricProvider;
 pub use self::lrc_parser::{extract_lrc_metadata, parse_lyrics, preview_lyrics};
 pub use self::lrclib::{LrclibProvider, DEFAULT_LRCLIB_BASE_URL, LRCLIB_PROVIDER_ID};
 pub use self::normalizer::{
@@ -70,6 +74,19 @@ impl LyricsService {
         guard.retain(|p| p.id() != provider.id());
         guard.push(provider);
         guard.sort_by_key(|p| p.priority());
+        Ok(())
+    }
+
+    /// Atomically replaces the active remote provider registry, sorted by ascending `priority`.
+    pub fn replace_providers(&self, mut providers: Vec<Arc<dyn LyricProvider>>) -> CoreResult<()> {
+        providers.sort_by_key(|p| p.priority());
+        let mut guard = self.providers.write().map_err(|_| {
+            CoreError::new(
+                ErrorCode::InternalError,
+                "Lyrics provider registry lock poisoned",
+            )
+        })?;
+        *guard = providers;
         Ok(())
     }
 
@@ -319,6 +336,65 @@ impl LyricsService {
         }
         Ok(list)
     }
+}
+
+/// Validates and instantiates a single concrete [`LyricProvider`] from `config`.
+pub fn build_single_provider(
+    config: &LyricsProviderConfig,
+    net: NetClient,
+) -> CoreResult<Arc<dyn LyricProvider>> {
+    match config.kind {
+        LyricsProviderKind::BuiltInLrclib => {
+            let base_url = config
+                .base_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(DEFAULT_LRCLIB_BASE_URL);
+            Ok(Arc::new(LrclibProvider::with_config(
+                net,
+                base_url,
+                config.priority,
+            )))
+        }
+        LyricsProviderKind::CustomHttp => {
+            Ok(Arc::new(CustomHttpLyricProvider::from_config(config, net)?))
+        }
+    }
+}
+
+/// Validates a full list of [`LyricsProviderConfig`] entries (checking unique IDs and valid URLs)
+/// and returns concrete enabled [`LyricProvider`] instances sorted by ascending priority.
+pub fn build_providers_from_configs(
+    configs: &[LyricsProviderConfig],
+    net: &NetClient,
+) -> CoreResult<Vec<Arc<dyn LyricProvider>>> {
+    let mut seen_ids = HashSet::new();
+    let mut active = Vec::new();
+
+    for cfg in configs {
+        let id = cfg.id.trim();
+        if id.is_empty() {
+            return Err(CoreError::new(
+                ErrorCode::InvalidConfig,
+                "Lyrics provider id must not be empty",
+            ));
+        }
+        if !seen_ids.insert(id.to_string()) {
+            return Err(CoreError::new(
+                ErrorCode::InvalidConfig,
+                format!("Duplicate lyrics provider id '{id}'"),
+            ));
+        }
+        // Validate every entry (even disabled ones) so malformed URLs/headers fail fast on save.
+        let built = build_single_provider(cfg, net.clone())?;
+        if cfg.enabled {
+            active.push(built);
+        }
+    }
+
+    active.sort_by_key(|p| p.priority());
+    Ok(active)
 }
 
 #[cfg(test)]
@@ -783,5 +859,202 @@ mod tests {
             .get_track_preference(&doc.track_fingerprint)
             .expect("read pref");
         assert_eq!(pref.and_then(|p| p.preferred_provider), None);
+    }
+
+    #[tokio::test]
+    async fn custom_http_providers_respect_priority_fallback_auth_and_search() {
+        let dir = tempdir().expect("tempdir");
+        let storage = Arc::new(StorageManager::open(test_paths(dir.path())).expect("open storage"));
+
+        // Provider 1 (priority 0): returns 404 on match (should cleanly fall through to Provider 2).
+        let (p1_url, p1_hits) =
+            spawn_mock_lrclib(|_path| (404, r#"{"error":"miss"}"#.to_string())).await;
+
+        // Provider 2 (priority 1): supports match, search, and candidate fetch with custom API key.
+        let (p2_url, p2_hits) = spawn_mock_lrclib(|path| {
+            if path.starts_with("/v1/match?") {
+                (
+                    200,
+                    r#"{
+                        "id": "custom-99",
+                        "title": "夜に駆ける",
+                        "artist": "YOASOBI",
+                        "syncedLyrics": "[00:05.00]カスタムプロバイダー歌詞",
+                        "languageHint": "ja"
+                    }"#
+                    .to_string(),
+                )
+            } else if path.starts_with("/v1/search?") {
+                (
+                    200,
+                    r#"{"candidates":[{
+                        "candidateId": "custom-99",
+                        "title": "夜に駆ける",
+                        "artist": "YOASOBI",
+                        "durationMs": 261000,
+                        "isSynced": true
+                    }]}"#
+                        .to_string(),
+                )
+            } else if path == "/v1/lyrics/custom-99" {
+                (
+                    200,
+                    r#"{
+                        "syncedLyrics": "[00:05.00]カスタム候補歌詞"
+                    }"#
+                    .to_string(),
+                )
+            } else {
+                (404, "{}".to_string())
+            }
+        })
+        .await;
+
+        // Provider 3 (disabled): should NEVER be queried.
+        let (p3_url, p3_hits) = spawn_mock_lrclib(|_path| (200, "{}".to_string())).await;
+
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            max_retries: 0,
+            ..NetConfig::default()
+        })
+        .expect("net");
+
+        let configs = vec![
+            LyricsProviderConfig {
+                id: "p1-miss".to_string(),
+                display_name: "Primary Miss".to_string(),
+                kind: LyricsProviderKind::CustomHttp,
+                enabled: true,
+                priority: 0,
+                base_url: Some(p1_url),
+                auth_header_name: None,
+                api_key: None,
+                supports_search: false,
+            },
+            LyricsProviderConfig {
+                id: "p2-hit".to_string(),
+                display_name: "Secondary Hit".to_string(),
+                kind: LyricsProviderKind::CustomHttp,
+                enabled: true,
+                priority: 1,
+                base_url: Some(p2_url),
+                auth_header_name: Some("X-API-Key".to_string()),
+                api_key: Some("secret-123".to_string()),
+                supports_search: true,
+            },
+            LyricsProviderConfig {
+                id: "p3-disabled".to_string(),
+                display_name: "Disabled".to_string(),
+                kind: LyricsProviderKind::CustomHttp,
+                enabled: false,
+                priority: 2,
+                base_url: Some(p3_url),
+                auth_header_name: None,
+                api_key: None,
+                supports_search: true,
+            },
+        ];
+
+        let providers = build_providers_from_configs(&configs, &net).expect("build providers");
+        assert_eq!(providers.len(), 2);
+
+        let service = LyricsService::with_providers(storage, providers);
+        let cancel = CancellationToken::new();
+
+        let track = TrackIdentity {
+            title: "夜に駆ける".to_string(),
+            artist: "YOASOBI".to_string(),
+            album: None,
+            duration_ms: Some(261_000),
+            source_app: "spotify".to_string(),
+        };
+
+        let doc = service
+            .fetch_lyrics(
+                &LyricsQuery {
+                    track: track.clone(),
+                    force_refresh: false,
+                    preferred_provider: None,
+                },
+                &cancel,
+            )
+            .await
+            .expect("should fall through P1 404 to P2 hit");
+        assert_eq!(doc.source_provider, "p2-hit");
+        assert_eq!(doc.lines[0].text, "カスタムプロバイダー歌詞");
+        assert_eq!(p1_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(p2_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(p3_hits.load(Ordering::SeqCst), 0);
+
+        // Search + candidate fetch on P2.
+        let cands = service
+            .search_manual(
+                &ManualSearchQuery {
+                    keyword: "夜に駆ける".to_string(),
+                    artist: None,
+                },
+                &cancel,
+            )
+            .await
+            .expect("manual search");
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].source_provider, "p2-hit");
+        assert_eq!(cands[0].candidate_id, "custom-99");
+
+        let chosen = service
+            .select_candidate(&track, "p2-hit", "custom-99", &cancel)
+            .await
+            .expect("select custom candidate");
+        assert_eq!(chosen.lines[0].text, "カスタム候補歌詞");
+    }
+
+    #[tokio::test]
+    async fn custom_http_provider_rejects_malformed_json_with_detail() {
+        let (bad_url, _) = spawn_mock_lrclib(|_path| (200, "not-valid-json{{".to_string())).await;
+        let net = NetClient::new(NetConfig {
+            proxy: ProxyConfig::Direct,
+            max_retries: 0,
+            ..NetConfig::default()
+        })
+        .expect("net");
+
+        let provider = CustomHttpLyricProvider::from_config(
+            &LyricsProviderConfig {
+                id: "broken-source".to_string(),
+                display_name: "Broken".to_string(),
+                kind: LyricsProviderKind::CustomHttp,
+                enabled: true,
+                priority: 0,
+                base_url: Some(bad_url),
+                auth_header_name: None,
+                api_key: None,
+                supports_search: false,
+            },
+            net,
+        )
+        .expect("build provider");
+
+        let cancel = CancellationToken::new();
+        let err = provider
+            .fetch_best(
+                &LyricsQuery {
+                    track: TrackIdentity {
+                        title: "Test".to_string(),
+                        artist: "Artist".to_string(),
+                        album: None,
+                        duration_ms: None,
+                        source_app: "spotify".to_string(),
+                    },
+                    force_refresh: false,
+                    preferred_provider: None,
+                },
+                "fp-test",
+                &cancel,
+            )
+            .await
+            .expect_err("malformed JSON must error");
+        assert_eq!(err.code, ErrorCode::ProviderError);
+        assert!(err.detail.is_some());
     }
 }

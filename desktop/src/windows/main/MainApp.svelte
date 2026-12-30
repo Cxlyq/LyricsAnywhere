@@ -15,6 +15,8 @@
     CoreError,
     LlmKind,
     LyricLine,
+    LyricsProviderConfig,
+    LyricsProviderKind,
     LyricsSearchCandidate,
     ManualLyricsSummary,
     ProxyConfig,
@@ -76,6 +78,34 @@
   let translatorApiKey = $state<string>("");
   let translatorRegion = $state<string>("eastasia");
   let translatorHasKey = $state<boolean>(false);
+
+  // Lyrics sources & priority state
+  interface LyricsProviderDraft {
+    id: string;
+    displayName: string;
+    kind: LyricsProviderKind;
+    enabled: boolean;
+    baseUrl: string;
+    authHeaderName: string;
+    apiKey: string;
+    hasApiKey: boolean;
+    apiKeyMasked?: string;
+    supportsSearch: boolean;
+  }
+
+  let lyricsProvidersDraft = $state<LyricsProviderDraft[]>([]);
+  let showProviderForm = $state<boolean>(false);
+  let editingProviderId = $state<string | null>(null);
+  let providerFormName = $state<string>("");
+  let providerFormBaseUrl = $state<string>("");
+  let providerFormAuthHeader = $state<string>("");
+  let providerFormApiKey = $state<string>("");
+  let providerFormSupportsSearch = $state<boolean>(true);
+  let providerFormHasKey = $state<boolean>(false);
+  let providerFormKeyMasked = $state<string | undefined>(undefined);
+  let providerProbeStatus = $state<
+    Record<string, { tone: "idle" | "ok" | "err"; msg: string }>
+  >({});
 
   // Manual search & custom lyrics import state
   let searchKeyword = $state<string>("");
@@ -237,6 +267,21 @@
       translatorMode = "none";
       translatorHasKey = false;
     }
+
+    lyricsProvidersDraft = [...(settingsView.lyricsProviders ?? [])]
+      .sort((a, b) => a.priority - b.priority)
+      .map((p) => ({
+        id: p.id,
+        displayName: p.displayName,
+        kind: p.kind,
+        enabled: p.enabled,
+        baseUrl: p.baseUrl ?? (p.kind === "builtInLrclib" ? "https://lrclib.net" : ""),
+        authHeaderName: p.authHeaderName ?? "",
+        apiKey: "",
+        hasApiKey: p.hasApiKey,
+        apiKeyMasked: p.apiKeyMasked,
+        supportsSearch: p.supportsSearch,
+      }));
   }
 
   $effect(() => {
@@ -523,6 +568,161 @@
     translatorApiKey = "";
     hydrateSettingsForm(await bridge.getCoreSettingsView());
     pushToast(i18n.t("banner.translatorSaved"), "success");
+  }
+
+  function toLyricsProviderConfig(
+    draft: LyricsProviderDraft,
+    priority: number,
+  ): LyricsProviderConfig {
+    return {
+      id: draft.id,
+      displayName: draft.displayName.trim(),
+      kind: draft.kind,
+      enabled: draft.enabled,
+      priority,
+      baseUrl: draft.baseUrl.trim() || undefined,
+      authHeaderName: draft.authHeaderName.trim() || undefined,
+      apiKey: draft.apiKey.trim() || undefined,
+      supportsSearch: draft.supportsSearch,
+    };
+  }
+
+  async function saveLyricsProvidersList(
+    drafts: LyricsProviderDraft[] = lyricsProvidersDraft,
+  ): Promise<boolean> {
+    try {
+      const payload = drafts.map((item, idx) => toLyricsProviderConfig(item, idx));
+      await bridge.saveLyricsProviders(payload);
+      hydrateSettingsForm(await bridge.getCoreSettingsView());
+      pushToast(i18n.t("banner.lyricsProvidersSaved"), "success");
+      return true;
+    } catch (err) {
+      pushToast(
+        i18n.t("banner.lyricsProvidersSaveFailed", { error: i18n.tError(err) }),
+        "error",
+      );
+      return false;
+    }
+  }
+
+  function moveLyricsProvider(index: number, delta: -1 | 1): void {
+    const target = index + delta;
+    if (target < 0 || target >= lyricsProvidersDraft.length) return;
+    const copy = [...lyricsProvidersDraft];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    lyricsProvidersDraft = copy;
+  }
+
+  function openAddLyricsProviderForm(): void {
+    editingProviderId = null;
+    providerFormName = "";
+    providerFormBaseUrl = "";
+    providerFormAuthHeader = "";
+    providerFormApiKey = "";
+    providerFormSupportsSearch = true;
+    providerFormHasKey = false;
+    providerFormKeyMasked = undefined;
+    showProviderForm = true;
+  }
+
+  function openEditLyricsProviderForm(item: LyricsProviderDraft): void {
+    editingProviderId = item.id;
+    providerFormName = item.displayName;
+    providerFormBaseUrl = item.baseUrl;
+    providerFormAuthHeader = item.authHeaderName;
+    providerFormApiKey = "";
+    providerFormSupportsSearch = item.supportsSearch;
+    providerFormHasKey = item.hasApiKey;
+    providerFormKeyMasked = item.apiKeyMasked;
+    showProviderForm = true;
+  }
+
+  async function applyLyricsProviderForm(): Promise<void> {
+    const cleanName = providerFormName.trim();
+    const cleanUrl = providerFormBaseUrl.trim();
+    if (!cleanName || !/^https?:\/\//i.test(cleanUrl)) {
+      pushToast(i18n.t("network.lyricsSourcesInvalidForm"), "error");
+      return;
+    }
+
+    let nextList: LyricsProviderDraft[];
+    if (editingProviderId) {
+      nextList = lyricsProvidersDraft.map((item) =>
+        item.id === editingProviderId
+          ? {
+              ...item,
+              displayName: cleanName,
+              baseUrl: cleanUrl,
+              authHeaderName: providerFormAuthHeader.trim(),
+              apiKey: providerFormApiKey.trim(),
+              supportsSearch: providerFormSupportsSearch,
+            }
+          : item,
+      );
+    } else {
+      const slug = cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 20);
+      const id = `custom-${slug || "source"}-${Date.now().toString(36).slice(-4)}`;
+      nextList = [
+        ...lyricsProvidersDraft,
+        {
+          id,
+          displayName: cleanName,
+          kind: "customHttp",
+          enabled: true,
+          baseUrl: cleanUrl,
+          authHeaderName: providerFormAuthHeader.trim(),
+          apiKey: providerFormApiKey.trim(),
+          hasApiKey: Boolean(providerFormApiKey.trim()),
+          supportsSearch: providerFormSupportsSearch,
+        },
+      ];
+    }
+
+    const ok = await saveLyricsProvidersList(nextList);
+    if (ok) {
+      showProviderForm = false;
+      editingProviderId = null;
+    }
+  }
+
+  async function deleteCustomLyricsProvider(id: string): Promise<void> {
+    const nextList = lyricsProvidersDraft.filter((item) => item.id !== id);
+    await saveLyricsProvidersList(nextList);
+  }
+
+  async function probeLyricsProvider(item: LyricsProviderDraft, index: number): Promise<void> {
+    providerProbeStatus = {
+      ...providerProbeStatus,
+      [item.id]: { tone: "idle", msg: i18n.t("network.lyricsSourcesTesting") },
+    };
+    try {
+      const res = await bridge.testLyricsProvider(toLyricsProviderConfig(item, index));
+      const msg = res.matched
+        ? i18n.t("network.lyricsSourcesTestMatched", {
+            ms: res.latencyMs,
+            count: res.lineCount,
+            mode: res.isSynced ? i18n.t("common.synced") : i18n.t("common.plain"),
+            sample: res.sampleLine ?? "",
+          })
+        : i18n.t("network.lyricsSourcesTestNoMatch", { ms: res.latencyMs });
+      providerProbeStatus = {
+        ...providerProbeStatus,
+        [item.id]: { tone: "ok", msg },
+      };
+    } catch (err) {
+      providerProbeStatus = {
+        ...providerProbeStatus,
+        [item.id]: {
+          tone: "err",
+          msg: i18n.t("network.lyricsSourcesTestFailed", { error: i18n.tError(err) }),
+        },
+      };
+    }
   }
 
   async function refreshManualLyricsAndStorage(): Promise<void> {
@@ -1377,6 +1577,190 @@
                     {connectivityMsg}
                   </span>
                 {/if}
+              </div>
+            </section>
+
+            <section class="card form-stack">
+              <div class="card-head-row">
+                <h3>{i18n.t("network.lyricsSourcesTitle")}</h3>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={openAddLyricsProviderForm}
+                >
+                  {i18n.t("network.lyricsSourcesAddBtn")}
+                </button>
+              </div>
+              <p class="muted">{i18n.t("network.lyricsSourcesDesc")}</p>
+
+              <div class="provider-list">
+                {#each lyricsProvidersDraft as item, idx (item.id)}
+                  <div class="asset-card provider-card">
+                    <div class="asset-info">
+                      <div class="action-row">
+                        <span class="tag-pill accent tabular">#{idx + 1}</span>
+                        <strong>{item.displayName}</strong>
+                        <span class="tag-pill">
+                          {item.kind === "builtInLrclib"
+                            ? i18n.t("network.lyricsSourcesBuiltIn")
+                            : i18n.t("network.lyricsSourcesCustom")}
+                        </span>
+                        {#if item.apiKeyMasked}
+                          <span class="tag-pill accent">
+                            {i18n.t("network.apiKeyStored", { masked: item.apiKeyMasked })}
+                          </span>
+                        {/if}
+                      </div>
+                      {#if item.baseUrl}
+                        <p class="muted provider-url">{item.baseUrl}</p>
+                      {/if}
+                      {#if providerProbeStatus[item.id]}
+                        <span
+                          class={[
+                            "probe-msg",
+                            {
+                              ok: providerProbeStatus[item.id].tone === "ok",
+                              err: providerProbeStatus[item.id].tone === "err",
+                            },
+                          ]}
+                        >
+                          {providerProbeStatus[item.id].msg}
+                        </span>
+                      {/if}
+                    </div>
+
+                    <div class="asset-actions provider-actions">
+                      <label class="provider-enable-toggle">
+                        <input type="checkbox" bind:checked={item.enabled} />
+                      </label>
+                      <button
+                        type="button"
+                        class="btn-ghost"
+                        disabled={idx === 0}
+                        title={i18n.t("network.lyricsSourcesMoveUp")}
+                        onclick={() => moveLyricsProvider(idx, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-ghost"
+                        disabled={idx === lyricsProvidersDraft.length - 1}
+                        title={i18n.t("network.lyricsSourcesMoveDown")}
+                        onclick={() => moveLyricsProvider(idx, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={() => void probeLyricsProvider(item, idx)}
+                      >
+                        {i18n.t("network.lyricsSourcesTest")}
+                      </button>
+                      {#if item.kind === "customHttp"}
+                        <button
+                          type="button"
+                          class="btn-secondary"
+                          onclick={() => openEditLyricsProviderForm(item)}
+                        >
+                          {i18n.t("network.lyricsSourcesEdit")}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-secondary"
+                          onclick={() => void deleteCustomLyricsProvider(item.id)}
+                        >
+                          {i18n.t("common.delete")}
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+
+              {#if showProviderForm}
+                <div class="provider-editor form-stack">
+                  <h4>
+                    {editingProviderId
+                      ? i18n.t("network.lyricsSourcesFormEditTitle")
+                      : i18n.t("network.lyricsSourcesFormAddTitle")}
+                  </h4>
+                  <label class="field">
+                    <span class="field-label">{i18n.t("network.lyricsSourcesName")}</span>
+                    <input
+                      type="text"
+                      bind:value={providerFormName}
+                      placeholder={i18n.t("network.lyricsSourcesNamePlaceholder")}
+                    />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">{i18n.t("network.lyricsSourcesBaseUrl")}</span>
+                    <input
+                      type="text"
+                      bind:value={providerFormBaseUrl}
+                      placeholder={i18n.t("network.lyricsSourcesBaseUrlPlaceholder")}
+                    />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">{i18n.t("network.lyricsSourcesAuthHeader")}</span>
+                    <input
+                      type="text"
+                      bind:value={providerFormAuthHeader}
+                      placeholder={i18n.t("network.lyricsSourcesAuthHeaderPlaceholder")}
+                    />
+                  </label>
+                  <label class="field">
+                    <span class="field-label-row">
+                      <span>{i18n.t("network.lyricsSourcesApiKey")}</span>
+                      {#if providerFormKeyMasked}
+                        <span class="tag-pill accent">
+                          {i18n.t("network.apiKeyStored", { masked: providerFormKeyMasked })}
+                        </span>
+                      {/if}
+                    </span>
+                    <input
+                      type="password"
+                      bind:value={providerFormApiKey}
+                      placeholder={providerFormHasKey
+                        ? i18n.t("network.apiKeyKeepPlaceholder")
+                        : i18n.t("network.apiKeyEnterPlaceholder")}
+                    />
+                  </label>
+                  <label class="toggle-row">
+                    <span>{i18n.t("network.lyricsSourcesSupportsSearch")}</span>
+                    <input type="checkbox" bind:checked={providerFormSupportsSearch} />
+                  </label>
+                  <div class="action-row">
+                    <button
+                      type="button"
+                      class="btn-primary"
+                      onclick={() => void applyLyricsProviderForm()}
+                    >
+                      {i18n.t("network.lyricsSourcesConfirmBtn")}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-secondary"
+                      onclick={() => {
+                        showProviderForm = false;
+                        editingProviderId = null;
+                      }}
+                    >
+                      {i18n.t("common.cancel")}
+                    </button>
+                  </div>
+                </div>
+              {/if}
+
+              <div class="action-row">
+                <button
+                  type="button"
+                  class="btn-primary"
+                  onclick={() => void saveLyricsProvidersList()}
+                >
+                  {i18n.t("network.lyricsSourcesSaveBtn")}
+                </button>
               </div>
             </section>
 
@@ -2852,10 +3236,44 @@
     gap: var(--space-3);
   }
 
-  .manual-lyrics-list {
+  .manual-lyrics-list,
+  .provider-list {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  .provider-url {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    word-break: break-all;
+  }
+
+  .provider-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .provider-enable-toggle {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    padding: 0 4px;
+  }
+
+  .provider-editor {
+    padding: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+  }
+
+  .provider-editor h4 {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
   }
 
   .stat-box {

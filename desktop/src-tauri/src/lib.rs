@@ -135,6 +135,8 @@ pub fn run() {
             commands::test_llm_connectivity,
             commands::update_annotator_config,
             commands::save_llm_profiles,
+            commands::save_lyrics_providers,
+            commands::test_lyrics_provider,
             commands::save_active_translator,
             commands::update_ui_settings,
             commands::set_overlay_locked,

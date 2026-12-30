@@ -180,6 +180,37 @@ export const ja: MessageCatalog = {
   "network.storedInKeychain": "OS の資格情報マネージャーに保存済み",
   "network.saveTranslator": "翻訳設定を保存",
 
+  "network.lyricsSourcesTitle": "歌詞ソースと優先順位",
+  "network.lyricsSourcesDesc":
+    "手動歌詞がない場合、上から順（#1 優先）に検索されます。docs/lyrics-provider-spec.md に準拠したカスタム HTTP アダプターを追加できます。",
+  "network.lyricsSourcesAddBtn": "カスタムソースを追加",
+  "network.lyricsSourcesSaveBtn": "ソースと順序を保存",
+  "network.lyricsSourcesBuiltIn": "組み込み",
+  "network.lyricsSourcesCustom": "カスタム HTTP",
+  "network.lyricsSourcesMoveUp": "優先度を上げる",
+  "network.lyricsSourcesMoveDown": "優先度を下げる",
+  "network.lyricsSourcesEdit": "編集",
+  "network.lyricsSourcesTest": "テスト",
+  "network.lyricsSourcesFormAddTitle": "カスタム歌詞ソースを追加",
+  "network.lyricsSourcesFormEditTitle": "カスタム歌詞ソースを編集",
+  "network.lyricsSourcesName": "表示名",
+  "network.lyricsSourcesNamePlaceholder": "例：ローカル歌詞アダプター",
+  "network.lyricsSourcesBaseUrl": "ベース URL（HTTP プロトコル v1）",
+  "network.lyricsSourcesBaseUrlPlaceholder": "http://127.0.0.1:8787",
+  "network.lyricsSourcesAuthHeader": "カスタム認証ヘッダー（任意）",
+  "network.lyricsSourcesAuthHeaderPlaceholder": "空欄時は Authorization: Bearer",
+  "network.lyricsSourcesApiKey": "API キー（任意）",
+  "network.lyricsSourcesSupportsSearch":
+    "手動キーワード検索に対応（/v1/search・/v1/lyrics/{id}）",
+  "network.lyricsSourcesConfirmBtn": "リストへ反映",
+  "network.lyricsSourcesTesting": "歌詞ソースをテスト中...",
+  "network.lyricsSourcesTestMatched":
+    "接続成功（{ms} ms）・{count} 行（{mode}）・{sample}",
+  "network.lyricsSourcesTestNoMatch":
+    "接続成功（{ms} ms）・プロトコル正常（テスト曲は未一致）",
+  "network.lyricsSourcesTestFailed": "テスト失敗：{error}",
+  "network.lyricsSourcesInvalidForm": "表示名と有効な http(s) ベース URL を入力してください。",
+
   // Assets & Storage tab
   "assets.autoTitle": "日本語辞書の自動メモリ管理",
   "assets.autoDesc":
@@ -239,6 +270,8 @@ export const ja: MessageCatalog = {
   "banner.llmSaved":
     "LLM プロファイルを保存しました（API キーは OS の資格情報マネージャーに保管されます）。",
   "banner.translatorSaved": "翻訳プロバイダー設定を保存しました。",
+  "banner.lyricsProvidersSaved": "歌詞ソースと優先順位を保存しました。",
+  "banner.lyricsProvidersSaveFailed": "歌詞ソースの保存に失敗しました：{error}",
   "banner.cacheCleared": "{scope} キャッシュを削除しました。",
   "banner.actionCompleted": "{action}が完了しました。",
   "banner.actionFailed": "{action}に失敗しました：{error}",
