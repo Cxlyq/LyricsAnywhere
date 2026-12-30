@@ -96,7 +96,7 @@
 
 > **Execution Order Rationale**: Ordered from highest immediate reuse of existing `lyrics-core` foundations to deepest cross-layer / multi-platform scope.
 
-### P1 · User Custom Lyrics Import UI *(Completed — Target Bundle: `desktop v0.3.0` / `core v0.2.0` after P1+P2+P3)*
+### P1 · User Custom Lyrics Import UI *(Released in `desktop v0.3.0` / `core-v0.2.0`)*
 *Implemented on `feat/desktop-manual-lyrics-import-ui`.*
 - [x] **Core / Desktop IPC (`core/lyrics-core` & `desktop/src-tauri/src/commands.rs`)**:
   - [x] Upgraded `userdata.db` to schema v2 (idempotent `title`/`artist` metadata columns on `manual_lyrics`) and exposed `preview_manual_lyrics`, `list_manual_lyrics`, and `delete_manual_lyrics` across `UserDataStore` → `LyricsService` → `LyricsEngine` → Tauri commands & `tauriBridge.ts` / `mockBridge.ts`
@@ -108,7 +108,7 @@
   - [x] Live debounced parse preview (synced badge, line count, formatted sample timestamps), **Manual** badge & one-click **Revert** button on active imported tracks
   - [x] Added **Imported Custom Lyrics** management list inside `Assets & Storage` with full `en`/`zh-CN`/`ja` i18n and zero-warning checks
 
-### P2 · Custom Third-Party Lyrics Providers, Priority Ordering & Adapter Spec *(Completed — Target Bundle: `desktop v0.3.0` / `core v0.2.0` after P1+P2+P3)*
+### P2 · Custom Third-Party Lyrics Providers, Priority Ordering & Adapter Spec *(Released in `desktop v0.3.0` / `core-v0.2.0`)*
 *Implemented on `feat/core-desktop-custom-lyrics-providers`.*
 - [x] **Third-Party Lyrics Provider Standard (`docs/lyrics-provider-spec(.zh-CN).md`)**:
   - [x] Froze the open **LyricsAnywhere Custom Lyrics HTTP Protocol v1** (`/v1/match`, `/v1/search`, `/v1/lyrics/{candidateId}`, auth headers, HTTP status semantics, and strict schema validation rules)
@@ -123,7 +123,7 @@
 - [x] **Desktop UI (`MainApp.svelte` → `Proxy & AI Services`)**:
   - [x] Added **Lyrics Sources & Priority** card supporting add/edit/delete custom HTTP providers, built-in LRCLIB & custom toggles, Up/Down priority reordering, and one-click **Test** probing (`en`/`zh-CN`/`ja`)
 
-### P3 · Right-Click User Correction & Persistent Overrides (`userdata.db`) *(Completed — Target Bundle: `desktop v0.3.0` / `core v0.2.0` after P1+P2+P3)*
+### P3 · Right-Click User Correction & Persistent Overrides (`userdata.db`) *(Released in `desktop v0.3.0` / `core-v0.2.0`)*
 *Implemented on `feat/core-desktop-user-lyric-corrections`.*
 - [x] **Persistent Storage Migration (`core/lyrics-core/src/storage/userdata_store.rs`)**:
   - [x] Upgraded `USERDATA_SCHEMA_VERSION` from `2` → `3` (idempotent `migrate_v3`) adding protected `user_annotation_overrides` and `user_translation_overrides` tables strictly inside `userdata.db` (never erased by `Clear Cache` on `cache.db`), plus `copy_overrides_to_doc` for preserving untouched lines across lyric-text forks
@@ -220,3 +220,4 @@
 | 2026-12-30 | Phase 2.5 (P3) | Implemented P3 Right-Click User Corrections & Persistent Overrides end-to-end on `feat/core-desktop-user-lyric-corrections`: upgraded `userdata.db` to schema v3 (`user_annotation_overrides` & `user_translation_overrides`, strictly isolated from `cache.db` Clear Cache), added `merge_user_overrides` / `build_user_edited_line` (`UserEdited > LlmRefined > Offline`) and `LyricsEngine::{apply_line_correction, reset_line_overrides, list_user_override_lines, refresh_translation_view}` (supporting safe text forking into `manual_lyrics` while preserving untouched lines' overrides and user translations even without an active translator), wired Tauri IPC + TS/Mock bridges, and built a right-click context menu + keyboard `⋯` button + native `<dialog>` `LineCorrectionModal.svelte` (live `<ruby>` preview, per-segment Furigana, custom Romaji, translation, Reset Line, and **Edited** badges in `en`/`zh-CN`/`ja`). | Verify P3 live in `tauri dev` (right-click edit text/Furigana/Romaji/translation, verify Clear Cache preserves edits, test Reset Line), merge to `main`, then prepare the combined `desktop v0.3.0` & `core v0.2.0` release! |
 | 2026-12-30 | Phase 2.5 (UI Polish) | Completed pre-`v0.3.0` desktop UI polish on `feat/desktop-ui-polish-v0.3`: restored viewport centering (`margin: auto`) and added pointer-captured header dragging + double-click re-centering to `ManualLyricsImportModal` and `LineCorrectionModal`, added persisted manual sidebar collapse (`204px` ↔ `68px` icon rail), added 7 Light/Dark contrast-tuned accent color presets (`indigo`, `sky`, `emerald`, `teal`, `rose`, `amber`, `graphite`) synced across Main and Overlay windows, streamlined Lyrics pane header/search bar, and tightened all `en`/`zh-CN`/`ja` labels & connectivity test messages to concise minimalist copy; synced bilingual UI guidelines. | Tag `core-v0.2.0` now, complete Windows 11 smoke tests on P1/P2/P3/UI polish, then bump and publish dual-OS `desktop v0.3.0`. |
 | 2026-12-30 | Core v0.2.0 | Bumped Rust Core workspace (`lyrics-types`, `lyrics-core`, `lyrics-ffi`, `lyrics-cli`) from `0.1.0` → `0.2.0` (`chore/core-release-v0.2.0`), refreshed workspace & desktop `Cargo.lock`, verified all Core tests/clippy green, merged to `main`, and pushed annotated tag **`core-v0.2.0`** (covering P1 manual lyrics metadata/preview, P2 custom HTTP lyrics providers & priority waterfall, and P3 `userdata.db` v3 user annotation/translation overrides). | Complete Windows 11 verification of P1/P2/P3 + UI polish, then bump desktop manifests and tag `v0.3.0` for the dual-OS release. |
+| 2026-12-30 | Desktop v0.3.0 | Completed Windows 11 & Linux verification of P1/P2/P3 + UI polish, bumped desktop manifests (`desktop/package.json`, `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`) strictly to SemVer `0.3.0`, refreshed `desktop/src-tauri/Cargo.lock`, updated `.github/workflows/release.yml` release notes & synchronized bilingual docs (`README`, `docs/platforms/*`, `docs/lyrics-provider-spec*`, `docs/TODO*`) on `build/desktop-release-v0.3.0`, merged to `main`, and pushed annotated tag **`v0.3.0`** to trigger the dual-OS Draft Release. | Review and publish the `v0.3.0` Draft Release on GitHub Releases; next roadmap items are P4 (Multi-Language Expansion) and Phase 3 (Android 16+ Compose client). |

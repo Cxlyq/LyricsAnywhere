@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build (e.g. v0.2.0 or v0.2.0-rc.1)"
+        description: "Release tag to build (e.g. v0.3.0 or v0.3.0-rc.1)"
         required: true
         type: string
       include_windows:
@@ -242,6 +242,12 @@ jobs:
 
           > **Draft Release** — Review artifacts and checksums before clicking **Publish release**.
 
+          ### Highlights (powered by `core-v0.2.0`)
+          - **Custom Lyrics Import UI**: Import local `.lrc` / `.txt` files (file picker, drag-and-drop, or paste) with live parse preview, `[ti]`/`[ar]` tag detection, and saved lyrics management in **Storage**.
+          - **Custom Third-Party Lyrics Sources & Priority**: Add custom HTTP lyrics adapters (see `docs/lyrics-provider-spec.md`), reorder priority alongside LRCLIB, store API keys securely in the OS keyring, and test connectivity in **Services**.
+          - **Right-Click Lyric Corrections**: Right-click any line in **Lyrics** to edit lyric text, Furigana, Romaji, or translations — stored in protected `userdata.db` (survives clearing cache) and synced immediately to the floating overlay.
+          - **Refreshed Minimalist UI**: Centered & draggable floating dialogs, collapsible left icon rail, 7 Light/Dark accent color themes synced across Main & Overlay windows, and cleaner labels across English, Simplified Chinese, and Japanese.
+
           ### Windows 11 Installation
           - **Windows Installer (`*-setup.exe`)**:
             1. Download `LyricsAnywhere_*_x64-setup.exe` and double-click to install (per-user `currentUser` install, no Administrator/UAC prompt required; supports English / Simplified Chinese / Japanese installer languages).
@@ -273,7 +279,7 @@ jobs:
             Get-FileHash .\LyricsAnywhere_*_x64-setup.exe -Algorithm SHA256
             ```
 
-          Japanese dictionaries (IPADIC / UniDic) are downloaded on demand inside **Assets & Storage** to keep the app bundle minimal.
+          Japanese dictionaries (IPADIC / UniDic) are downloaded on demand inside **Storage** to keep the app bundle minimal.
           EOF
 
           # If a previous Draft release for this tag exists, delete and recreate it so stale

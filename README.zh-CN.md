@@ -13,8 +13,8 @@
 - 🎶 **无感系统媒体同步**：原生监听操作系统媒体会话——Windows 11 **WinRT GSMTC**（四级多播放器优先级 + Spotify 广告过滤）与 Linux **D-Bus MPRIS2**（支持 Spotify Snap/Flatpak/原生版、Chrome/Firefox、VLC 等）；核心采用单调时钟插值（同步精度 `< 20 ms`）、切歌防抖与单曲持久化时间轴微调（`-0.2s` / `+0.2s`）。
 - 🗾 **纯本地离线日语振假名与罗马音**：基于纯 Rust 形态素分词引擎 **Vibrato** 与按需下载的 **IPADIC / UniDic** 词典，精准切分汉字与送假名（`<ruby>`/`<rt>` 严格对齐），支持平文式（Hepburn）与训令式罗马音；内置空闲自动卸载机制，兼顾响应速度与低内存占用。
 - 🌍 **整曲语境翻译 + 可选 LLM 当て字精校**：支持自带密钥（BYOK）接入主流大模型（**Gemini / ChatGPT / DeepSeek / Anthropic / Ollama / OpenRouter** 等）进行整曲连贯翻译（长曲自动分批防超限），也兼容 **Azure / Google / DeepL / 自定义 HTTP** 机翻；开启「LLM 当て字精校」后，还可在离线词典基线上自动修正歌词里的特殊艺术读音（当て字），且严格守恒不篡改原词。
-- 🧠 **单句歌词 AI 语法与词汇精讲**：点击任意一句歌词，结合前后句语境实时输出直译/意译、重点词汇（原型、读音、词性、释义）、语法点（含 JLPT 分级）与文化背景解读，内置**一键测试模型连通性（Test LLM）**与思考动效。
-- 🪟 **真·鼠标穿透悬浮窗 + 外部自定义 CSS**：无边框半透明悬浮歌词窗支持锁定后鼠标点击穿透、全局快捷键一键解锁（Wayland 接入 XDG Desktop Portal `GlobalShortcuts`，X11/Windows 原生全局热键，默认 `Ctrl+Alt+L`）、浅色/深色/跟随系统主题、简中/日/英三语切换与单实例防多开；支持编写外部 **`custom-overlay.css`**（2 秒热重载，可自由实现双行交错或日语竖排纵书 `writing-mode: vertical-rl` 等任意风格！）。
+- 🧠 **单句歌词 AI 精讲与右键人工校正**：点击任意一句歌词，结合上下文实时输出直译/意译、重点词汇、JLPT 语法拆解与文化背景；右键任意一句即可手动修正歌词原文、平假名注音、罗马音或译文（安全持久化至 `userdata.db`）。
+- 🪟 **真·鼠标穿透悬浮窗 + 可定制极简界面**：无边框半透明悬浮歌词窗支持锁定后鼠标点击穿透、全局快捷键一键解锁（Wayland 接入 XDG Desktop Portal `GlobalShortcuts`，X11/Windows 原生全局热键，默认 `Ctrl+Alt+L`）、可折叠侧边图标栏、浅色/深色/跟随系统 + 7 套主题强调色、简中/日/英三语切换与单实例防多开；支持编写外部 **`custom-overlay.css`**（2 秒热重载，可自由实现日语竖排纵书 `writing-mode: vertical-rl` 等任意风格！）。
 - 🔐 **全链路代理 + 隐私洁癖存储架构**：全网络模块统一支持直连 / 系统代理 / HTTP / HTTPS / SOCKS5 代理热切换；API Key 全部存入操作系统安全钥匙串（Windows **凭据管理器** / Linux **GNOME Keyring & KWallet**，绝不明文落盘）；双 SQLite 分离设计让临时缓存（`cache.db`）可一键清理而不伤及个人偏置与自定义歌词（`userdata.db`）。
 
 ---
@@ -24,8 +24,8 @@
 | 平台模块 | 当前状态 | 亮点特性 |
 | :--- | :--- | :--- |
 | 🦀 **Rust 共享核心 (`core/`)** | ✅ 已发布（`core-v0.2.0`） | 时间轴同步、多级+自定义 HTTP 歌词瀑布流、双库 v3 存储（手动导入与人工校正）、代理层、Vibrato 注音、翻译器、LLM 精讲、UniFFI 导出 |
-| 🪟 **Windows 11 桌面端 (`desktop/`)** | ✅ **正式版（`v0.2.0`）** | 免 UAC NSIS 安装包（`*-setup.exe`，安装语言直通应用界面）、WinRT GSMTC 四级优先级、凭据管理器、穿透悬浮窗、单实例防多开 |
-| 🐧 **Linux 桌面端 (`desktop/`)** | ✅ **正式版（`v0.2.0`）** | `.deb` + `.AppImage` + 可选独立 GNOME Shell 46–50 Wayland 置顶扩展 |
+| 🪟 **Windows 11 桌面端 (`desktop/`)** | ✅ **正式版（`v0.3.0`）** | 免 UAC NSIS 安装包（`*-setup.exe`，安装语言直通应用界面）、WinRT GSMTC 四级优先级、凭据管理器、自定义歌词导入、第三方歌词源、右键校正、7 套主题色 |
+| 🐧 **Linux 桌面端 (`desktop/`)** | ✅ **正式版（`v0.3.0`）** | `.deb` + `.AppImage` + 可选独立 GNOME Shell 46–50 Wayland 置顶扩展 |
 | 🤖 **Android 16+ 客户端 (`android/`)** | 🧭 规划中 | Kotlin + Jetpack Compose + `lyrics-ffi`（UniFFI） |
 
 ---
@@ -36,7 +36,7 @@
 
 - [x] 📄 **用户自定义歌词导入界面**：直接在软件中导入本地 `.lrc` 或纯文本歌词（支持指定清晰的歌名与歌手、实时解析预览及已导入歌词管理），冷门曲目与自制歌词也能轻松离线匹配。
 - [x] 🔌 **第三方歌词源接入与优先级排序**：自由添加多个自定义第三方歌词 API 并与 LRCLIB 统一排序检索优先级；提供开放的 [第三方歌词源协议规范](docs/lyrics-provider-spec.zh-CN.md) 与本地适配脚本模板，方便将非标准源本地转换后喂给软件。
-- [x] ✏️ **右键歌词人工校正**：在「歌词与 AI 精讲」列表中右键任意一句歌词，即可手动修正原文、平假名振假名、罗马音或译文；校正结果独立保存在受保护的 `userdata.db` 中，后续播放自动优先命中。
+- [x] ✏️ **右键歌词人工校正**：在「歌词」列表中右键任意一句歌词，即可手动修正原文、平假名振假名、罗马音或译文；校正结果独立保存在受保护的 `userdata.db` 中，后续播放自动优先命中。
 - [ ] 🌐 **多语言学习与中日英互译增强（远期展望）**：面向更广泛的跨语种听歌场景，支持中文、日文、英文之间的灵活互译与智能源语言适配。
 - [ ] 🤖 **Android 16+ 客户端开发（远期展望）**：基于 Kotlin + Jetpack Compose 与同一套 Rust 核心引擎，把轻量悬浮歌词与歌词学习体验带到手机端。
 
@@ -73,8 +73,8 @@
   ```
 
 ### ⚡ 首次使用三步上手
-1. 打开 **资源与存储（Assets & Storage）** 按需下载日语词典（轻量省内存推荐 **IPADIC**，高精注音可选 **UniDic**），安装包本体保持精简的同时即可离线显示振假名与罗马音。
-2. *（可选）* 打开 **代理与 AI 服务（Proxy & AI Services）** 配置代理、填入你的大模型 API Key（可点击**测试连通性**一键验证）并启用翻译服务。
+1. 打开 **存储（Storage）** 按需下载日语词典（轻量省内存推荐 **IPADIC**，高精注音可选 **UniDic**），安装包本体保持精简的同时即可离线显示振假名与罗马音。
+2. *（可选）* 打开 **服务（Services）** 配置代理、自定义歌词源、填入你的大模型 API Key（可点击**测试**一键验证）并启用翻译服务。
 3. 打开 Spotify、Apple Music、网易云音乐、QQ 音乐或任意支持 GSMTC / MPRIS2 的播放器放一首歌——歌词、振假名、罗马音与译文就会自动浮现！按 **`Ctrl+Alt+L`**（或右键托盘菜单）即可随时切换悬浮窗鼠标穿透锁。🎉
 
 ---
@@ -88,7 +88,7 @@
   - `core/lyrics-core`：完全解耦的业务子模块（`net` / `storage` / `lyrics` / `media_sync` / `assets` / `ja_annotator` / `translator` / `llm`）及 `LyricsEngine` 门面
   - `core/lyrics-ffi`：UniFFI 绑定层（供 Android Kotlin 调用）
   - `core/lyrics-cli`：无界面全链路联调与验收 CLI 工具
-- **`desktop/`**（已发布 `v0.2.0`，Windows 11 与 Linux）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（`desktop/linux-gnome-extension/` 存放独立 GNOME Shell 扩展）
+- **`desktop/`**（已发布 `v0.3.0`，Windows 11 与 Linux）：Tauri v2 + Svelte 5 + Vite + TypeScript 桌面端（`desktop/linux-gnome-extension/` 存放独立 GNOME Shell 扩展）
 - **`android/`**（规划中）：Kotlin + Jetpack Compose 安卓端（Android 16+）
 
 ---

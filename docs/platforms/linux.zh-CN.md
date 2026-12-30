@@ -106,7 +106,7 @@ Svelte 5 前端（`desktop/src/`）以及 Tauri 公共命令/同步/配置层（
 - `.deb` 写入两个 `.desktop` 文件：
   - `/usr/share/applications/LyricsAnywhere.desktop`：应用启动器可见入口（含 `StartupWMClass=lyrics-anywhere-desktop`）。
   - `/usr/share/applications/org.lyricsanywhere.desktop.desktop`：隐藏入口（`NoDisplay=true`），用于匹配 XDG Desktop Portal `GlobalShortcuts` 的 `org.lyricsanywhere.desktop` 应用 ID，既不产生重复图标，也不会在 `~/.local/share/applications/` 留下卸载残留。
-- 日语词典（IPADIC / UniDic）在应用内「资源与存储」按需下载，保持安装包极致精简。
+- 日语词典（IPADIC / UniDic）在应用内「存储」按需下载，保持安装包极致精简。
 
 ### 3.2 Linux 本机打包与安装测试
 

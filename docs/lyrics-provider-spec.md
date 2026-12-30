@@ -89,7 +89,7 @@ Automatic best-match lookup triggered when a track starts playing or when clicki
 
 ### 3.2 `GET {baseUrl}/v1/search` *(Optional — required when `supportsSearch: true`)*
 
-Manual keyword search invoked from the **Lyrics & AI Explainer** search bar.
+Manual keyword search invoked from the **Lyrics** search bar.
 
 #### Query Parameters
 
@@ -151,7 +151,7 @@ Fetches the full lyrics document for a candidate selected from `/v1/search`.
 
 ## 5. Minimal Local Adapter Reference (Python 3, Zero Dependencies)
 
-Save as `local_lyrics_adapter.py`, customize `lookup_upstream(...)` for any API or local folder of `.lrc` files, run `python3 local_lyrics_adapter.py`, and add **`http://127.0.0.1:8787`** in **Proxy & AI Services → Lyrics Sources**:
+Save as `local_lyrics_adapter.py`, customize `lookup_upstream(...)` for any API or local folder of `.lrc` files, run `python3 local_lyrics_adapter.py`, and add **`http://127.0.0.1:8787`** in **Services → Lyrics Sources**:
 
 ```python
 #!/usr/bin/env python3

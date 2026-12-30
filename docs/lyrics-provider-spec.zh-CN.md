@@ -89,7 +89,7 @@ LyricsAnywhere 默认内置开源歌词源 **LRCLIB**，同时允许你自由添
 
 ### 3.2 `GET {baseUrl}/v1/search`（可选 — 开启 `supportsSearch: true` 时需实现）
 
-在「歌词与 AI 精讲」手动输入关键词搜词时调用。
+在「歌词」页面手动输入关键词搜词时调用。
 
 #### Query 参数
 
@@ -151,7 +151,7 @@ LyricsAnywhere 默认内置开源歌词源 **LRCLIB**，同时允许你自由添
 
 ## 5. 本地适配服务极简参考模板（Python 3 零第三方依赖）
 
-将下方脚本保存为 `local_lyrics_adapter.py`，按需改写数据源（可对接任意第三方 API 或本地 `.lrc` 目录），运行 `python3 local_lyrics_adapter.py`，随后在软件 **代理与 AI 服务 → 歌词供应源** 添加 **`http://127.0.0.1:8787`** 并点击「测试」即可立即使用：
+将下方脚本保存为 `local_lyrics_adapter.py`，按需改写数据源（可对接任意第三方 API 或本地 `.lrc` 目录），运行 `python3 local_lyrics_adapter.py`，随后在软件 **服务 → 歌词源** 添加 **`http://127.0.0.1:8787`** 并点击「测试」即可立即使用：
 
 ```python
 #!/usr/bin/env python3
