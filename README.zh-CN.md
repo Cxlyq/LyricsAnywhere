@@ -23,7 +23,7 @@
 
 | 平台模块 | 当前状态 | 亮点特性 |
 | :--- | :--- | :--- |
-| 🦀 **Rust 共享核心 (`core/`)** | ✅ 已发布（`core-v0.1.0`） | 时间轴同步、多级歌词瀑布流、双库存储、代理层、Vibrato 注音、翻译器、LLM 精讲、UniFFI 导出 |
+| 🦀 **Rust 共享核心 (`core/`)** | ✅ 已发布（`core-v0.2.0`） | 时间轴同步、多级+自定义 HTTP 歌词瀑布流、双库 v3 存储（手动导入与人工校正）、代理层、Vibrato 注音、翻译器、LLM 精讲、UniFFI 导出 |
 | 🪟 **Windows 11 桌面端 (`desktop/`)** | ✅ **正式版（`v0.2.0`）** | 免 UAC NSIS 安装包（`*-setup.exe`，安装语言直通应用界面）、WinRT GSMTC 四级优先级、凭据管理器、穿透悬浮窗、单实例防多开 |
 | 🐧 **Linux 桌面端 (`desktop/`)** | ✅ **正式版（`v0.2.0`）** | `.deb` + `.AppImage` + 可选独立 GNOME Shell 46–50 Wayland 置顶扩展 |
 | 🤖 **Android 16+ 客户端 (`android/`)** | 🧭 规划中 | Kotlin + Jetpack Compose + `lyrics-ffi`（UniFFI） |
@@ -83,7 +83,7 @@
 
 采用 **前后端分离 + Rust 共享核心** 的 Monorepo 架构：
 
-- **`core/`**（已完成，标签 `core-v0.1.0`）：平台无关的 Rust 核心引擎
+- **`core/`**（已发布，标签 `core-v0.2.0`）：平台无关的 Rust 核心引擎
   - `core/lyrics-types`：公共跨端 DTO、配置、错误码与事件定义（兼容 Tauri IPC 与 Android UniFFI）
   - `core/lyrics-core`：完全解耦的业务子模块（`net` / `storage` / `lyrics` / `media_sync` / `assets` / `ja_annotator` / `translator` / `llm`）及 `LyricsEngine` 门面
   - `core/lyrics-ffi`：UniFFI 绑定层（供 Android Kotlin 调用）

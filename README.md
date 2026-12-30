@@ -23,7 +23,7 @@ Ever been vibing to a Japanese track on Spotify wishing you had floating desktop
 
 | Platform | Status | Highlights |
 | :--- | :--- | :--- |
-| 🦀 **Rust Core (`core/`)** | ✅ Released (`core-v0.1.0`) | Timeline sync, multi-level lyrics waterfall, dual-DB storage, proxy, Vibrato annotator, translator, LLM explainer, UniFFI bindings |
+| 🦀 **Rust Core (`core/`)** | ✅ Released (`core-v0.2.0`) | Timeline sync, multi-level + custom HTTP lyrics waterfall, dual-DB v3 storage (manual lyrics & user corrections), proxy, Vibrato annotator, translator, LLM explainer, UniFFI bindings |
 | 🪟 **Windows 11 Desktop (`desktop/`)** | ✅ **Released (`v0.2.0`)** | Zero-UAC NSIS installer (`*-setup.exe` with EN/ZH/JA wizard-to-app locale sync), WinRT GSMTC 4-tier priority, Credential Manager, click-through overlay, single-instance guard |
 | 🐧 **Linux Desktop (`desktop/`)** | ✅ **Released (`v0.2.0`)** | `.deb` + `.AppImage` + optional standalone GNOME Shell 46–50 Wayland extension |
 | 🤖 **Android 16+ (`android/`)** | 🧭 Planned | Kotlin + Jetpack Compose + `lyrics-ffi` (UniFFI) |
@@ -83,7 +83,7 @@ Download the latest release from [GitHub Releases](https://github.com/Cxlyq/Lyri
 
 Built as a **frontend/backend-decoupled Monorepo** powered by a shared Rust core:
 
-- **`core/`** *(completed — tagged `core-v0.1.0`)*: Platform-agnostic Rust core engine
+- **`core/`** *(released — tagged `core-v0.2.0`)*: Platform-agnostic Rust core engine
   - `core/lyrics-types`: Shared cross-platform DTOs, configs, error codes, and events (Tauri IPC & Android UniFFI compatible)
   - `core/lyrics-core`: Decoupled domain modules (`net`, `storage`, `lyrics`, `media_sync`, `assets`, `ja_annotator`, `translator`, `llm`) and the `LyricsEngine` orchestration facade
   - `core/lyrics-ffi`: UniFFI binding layer for Android (Kotlin)
