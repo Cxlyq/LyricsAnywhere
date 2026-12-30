@@ -1,8 +1,8 @@
 # LyricsAnywhere Development Roadmap & Live TODO
 
 > Language: **English** | [简体中文](TODO.zh-CN.md)
-> **Last Updated**: 2026-12-29
-> **Active Milestone**: `Phase 2: Desktop App — Tauri v2 (Linux)` *(Phase 1 Rust Core M0–M6 completed & tagged `core-v0.1.0`; Windows 11 desktop completed)*
+> **Last Updated**: 2026-12-30
+> **Active Milestone**: `Phase 2.5: Post-v0.2.0 Desktop & Core Enhancements` *(Phase 1 Rust Core M0–M6 tagged `core-v0.1.0`; Phase 2 Windows 11 & Linux Desktop released as `v0.2.0`)*
 > **Active Branch**: `main`
 > **Rust Environment**: `conda activate lyrics-anywhere` (`rustc 1.100.1` / `cargo 1.100.1` / `clippy 0.1.100` / `rustfmt 1.11.0`)
 
@@ -78,7 +78,7 @@
 
 ---
 
-## Phase 2: Desktop App — Tauri v2 + Svelte 5 (Active — Windows 11 First)
+## Phase 2: Desktop App — Tauri v2 + Svelte 5 (Completed — Released `v0.2.0`)
 - [x] Freeze cross-platform client bridge contract & playback/pause/track-switch sequence models (`docs/client-bridge-contract.md`) and Windows 11 Tauri v2 + Svelte 5 spec (`docs/platforms/windows.md`)
 - [x] Initialize `desktop/` Tauri v2 + Svelte 5 + Vite + TypeScript project linking directly to `core/lyrics-core` (with `mockBridge.ts` for parallel UI development) and document Ubuntu 26.04 LTS (`x86_64`) setup (`docs/platforms/linux.md`)
 - [x] Windows 11: WinRT GSMTC listener (4-tier multi-player priority & ad filter) + transparent always-on-top click-through overlay + localized tray & global hotkeys + Credential Manager + single-instance guard + NSIS packaging (`tauri.windows.conf.json`, `v0.2.0`)
@@ -92,11 +92,84 @@
 - [x] Desktop UI redesign (Option A Fluent 2 × Linear/Apple minimal tokens, fixed-viewport split App Shell, floating toasts & hover overlay capsule, graceful quit & zh-CN/ja/en i18n)
 - [x] Cross-platform external custom overlay CSS (`data_dir/custom-overlay.css` loader + 2 s live hot-reload watcher + `@layer la-overlay-defaults` + CSS variables + stable `.la-*` selectors + bilingual guide `docs/overlay-css-customization(.zh-CN).md`, `feat/desktop-custom-overlay-css`)
 
-## Phase 3: Android 16+ App — Kotlin Compose (Planned)
-- [ ] Initialize `android/` Kotlin + Jetpack Compose project integrating `lyrics-ffi` (`.so` + Kotlin bindings)
-- [ ] Implement `NotificationListenerService` + `MediaSessionManager` media listener
-- [ ] Implement permission onboarding flow, compliant Foreground Service, and lightweight native `WindowManager` overlay
-- [ ] Inject `Context.cacheDir` / `filesDir` / `noBackupFilesDir` into `StoragePaths` and wire `onTrimMemory` to `on_memory_pressure()`
+## Phase 2.5: Post-v0.2.0 Enhancements (Ordered by Implementation Difficulty & Effort)
+
+> **Execution Order Rationale**: Ordered from highest immediate reuse of existing `lyrics-core` foundations to deepest cross-layer / multi-platform scope.
+
+### P1 · User Custom Lyrics Import UI *(Difficulty: ★☆☆☆☆ · Est. 0.5–1 day)*
+*Existing foundation: `LyricsService::import_manual_lrc`, `UserDataStore::{put,get,delete}_manual_lyrics` (L0a top priority in `userdata.db`), and Tauri command `import_manual_lyrics` are already implemented.*
+- [ ] **Core / Desktop IPC (`core/lyrics-core` & `desktop/src-tauri/src/commands.rs`)**:
+  - [ ] Expose `delete_manual_lyrics(track)` and `list_manual_lyrics()` (fingerprint, title/artist metadata, synced flag, line count, updated timestamp) from `UserDataStore` → `LyricsEngine` → Tauri commands & `tauriBridge.ts` / `mockBridge.ts`
+  - [ ] Ensure deleting manual lyrics clears `preferred_provider = "manual"` and immediately triggers a normal L0b/L1/L2 refetch when targeting the active track
+  - [ ] Add `validate_lrc_preview(raw_lrc)` (or client-side + Core dry-run parse) to report parsed line count, synced vs. plain status, and malformed timestamp warnings before saving
+- [ ] **Desktop Frontend (`desktop/src/windows/main/MainApp.svelte` & `i18n/`)**:
+  - [ ] Add an **Import Lyrics** button/modal in the `Lyrics & AI Explainer` header (supporting `.lrc`/`.txt` file picker, drag-and-drop, and direct text paste)
+  - [ ] Auto-populate **Track Title** & **Artist** from the active playing track while allowing manual Title/Artist editing (so users can pre-import lyrics for tracks not currently playing)
+  - [ ] Display a live parse preview (synced badge, line count, sample timestamps) before confirming import; surface a clear **Manual** badge & one-click **Revert / Delete Manual Lyrics** action on imported tracks
+  - [ ] Add a **Manage Imported Lyrics** list inside `Assets & Storage` (view/delete saved L0a entries) with full `en`/`zh-CN`/`ja` i18n and unit/UI checks
+
+### P2 · Custom Third-Party Lyrics Providers, Priority Ordering & Adapter Spec *(Difficulty: ★★☆☆☆ · Est. 2–3 days)*
+*Existing foundation: `LyricProvider` trait (`id`, `priority`, `fetch_best`, `search`, `fetch_by_candidate_id`) and priority-sorted `LyricsService` L0→L1→L2 waterfall already exist in `core/lyrics-core/src/lyrics/`.*
+- [ ] **Third-Party Lyrics Provider Standard (`docs/lyrics-provider-spec(.zh-CN).md`)**:
+  - [ ] Freeze the open **LyricsAnywhere Custom Lyrics HTTP Protocol v1**: exact query/JSON request fields (`title`, `artist`, `album`, `durationMs`, `keyword`), response schema (`syncedLyrics`, `plainLyrics`, `candidates[]`, `candidateId`, `languageHint`, optional `embeddedTranslation`), HTTP status semantics (`200` / `404` / `401` / `429`), and timeout/error conventions
+  - [ ] Provide a minimal runnable local adapter reference (e.g., tiny Node.js / Python HTTP wrapper template) showing users how to normalize non-standard upstream APIs locally and feed them into LyricsAnywhere
+- [ ] **Contracts & Secret Storage (`core/lyrics-types` & `desktop/src-tauri/src/config_store.rs`)**:
+  - [ ] Add forward-compatible `LyricsProviderConfig` (built-in `lrclib` toggle/priority + `CustomHttp` entries with `id`, `displayName`, `enabled`, `priority`, `baseUrl`, optional `authHeaderName`, `apiKey`, `supportsSearch`) to `CoreConfig` with `#[serde(default)]`
+  - [ ] Strip custom provider `apiKey` values from `core-settings.json` and persist/hydrate them exclusively through OS secure storage (Windows Credential Manager / Linux Secret Service) with unit tests
+- [ ] **Core Implementation (`core/lyrics-core/src/lyrics/`)**:
+  - [ ] Implement `CustomHttpLyricProvider` routed through `NetClient` (inheriting global proxy, retries, and `CancellationToken`) with strict JSON schema validation and actionable `CoreError.detail` on malformed payloads
+  - [ ] Add `LyricsEngine::update_lyrics_providers(...)` (hot-rebuilding the waterfall order without restart) and `LyricsEngine::test_lyrics_provider(...)` (sending a probe query to verify connectivity + schema compliance)
+  - [ ] Add WireMock/local-TCP unit tests verifying priority fallback (e.g. Custom P1 404/error → LRCLIB P2 → Custom P3), disabled-provider skipping, and invalid-schema rejection
+- [ ] **Desktop UI (`MainApp.svelte` → `Proxy & AI Services`)**:
+  - [ ] Add a **Lyrics Sources** card allowing users to add/edit/delete custom HTTP providers, toggle built-in LRCLIB / custom sources on or off, reorder priority (Up/Down or drag), and click **Test Provider** for immediate feedback
+
+### P3 · Right-Click User Correction & Persistent Overrides (`userdata.db`) *(Difficulty: ★★★☆☆ · Est. 3–5 days)*
+*Existing foundation: `ja_annotator` already models `AnnotationSource::UserEdited` and implements three-tier conservation merging (`UserEdited > LlmRefined > Offline`); `userdata.db` currently stores `track_preferences` and `manual_lyrics` (schema v1).*
+- [ ] **Persistent Storage Migration (`core/lyrics-core/src/storage/userdata_store.rs`)**:
+  - [ ] Upgrade `USERDATA_SCHEMA_VERSION` from `1` → `2` (idempotent forward migration) adding:
+    - `user_annotation_overrides(lyric_doc_id, line_index, segments_json, full_romaji, updated_at_ms)` (`PRIMARY KEY (lyric_doc_id, line_index)`)
+    - `user_translation_overrides(lyric_doc_id, target_lang, line_index, text, updated_at_ms)` (`PRIMARY KEY (lyric_doc_id, target_lang, line_index)`)
+  - [ ] Keep all user correction tables strictly inside `userdata.db` so `Clear Cache` (`cache.db` wipe) never erases user edits
+- [ ] **Core Merge & Override APIs (`core/lyrics-types` & `core/lyrics-core`)**:
+  - [ ] Add `UserLineEdit` / `UserAnnotationOverride` / `UserTranslationOverride` DTOs and expose `LyricsEngine` methods: `edit_lyric_line_text`, `save_user_annotation_override`, `save_user_translation_override`, `reset_line_overrides`, and `reset_track_overrides`
+  - [ ] **Lyric text edits**: Fork the active `LyricDocument` into `manual_lyrics` (L0a) while preserving timestamps and remapping unchanged line overrides so fixing a typo in one line never resets other lines
+  - [ ] **Furigana / Romaji edits**: Validate surface character conservation against the lyric line, auto-recompute Romaji when Furigana changes (while allowing an explicit custom Romaji override), apply as top-priority `UserEdited` layer inside `annotate_lyrics`, and emit `CoreEvent::AnnotationReady`
+  - [ ] **Translation edits**: Overlay `user_translation_overrides` onto cached/fresh `TranslationResult` on every load (and emit a user-override `TranslationResult` even when no automated translator is active!)
+  - [ ] Add deterministic Core unit tests verifying `UserEdited > LlmRefined > Offline` precedence, cache-wipe survival, and reset restoration
+- [ ] **Desktop Context Menu & Editor UI (`desktop/src/windows/main/MainApp.svelte`)**:
+  - [ ] Add a clean right-click context menu (`oncontextmenu`) + keyboard-accessible row action button on each lyric line in `Lyrics & AI Explainer`: **Edit Lyric Text**, **Edit Furigana & Romaji**, **Edit Translation**, and **Reset Line Edits**
+  - [ ] Build a compact modal/drawer editor with live `<ruby>` preview, segment-by-segment Furigana inputs + optional Romaji override input, and subtle **Edited** indicators on corrected lines (synced immediately to both Main and Overlay windows)
+
+### P4 · Multi-Language Expansion (Bidirectional CN / JP / EN Learning) *(Long-Term · Difficulty: ★★★★☆ · Est. 4–7 days)*
+*Existing foundation: Desktop UI already supports `en` / `zh-CN` / `ja` localization, and `CoreConfig.target_lang` already parameterizes translation and explanation output languages.*
+- [ ] **Smart Language Detection & Per-Source Routing (`core/lyrics-core`)**:
+  - [ ] Upgrade `detect_language_hint` to reliably distinguish `ja`, `zh` (Simplified/Traditional), `en`, and mixed-language lyrics
+  - [ ] Add optional per-source-language translation rules (e.g. `ja → zh-CN`, `en → zh-CN`, `zh → en`) and auto-skip translating when source language already matches `target_lang`
+- [ ] **Pluggable Multi-Language Annotator Architecture (`core/lyrics-core`)**:
+  - [ ] Abstract Japanese-specific annotation behind a shared `LanguageAnnotator` trait so future optional annotators (e.g. Chinese Pinyin / Jyutping romanization, English phonetic/phrase highlights) plug cleanly into the same `AnnotationResult` pipeline and Asset Manager
+- [ ] **Language-Aware AI Line Explainer Prompts (`core/lyrics-core/src/llm/explainer.rs`)**:
+  - [ ] Parameterize explainer system prompts by detected `(source_lang, target_lang)` pair across all 6 CN ↔ JP ↔ EN directions (e.g. JLPT grammar tags for Japanese, CEFR/idiom breakdown for English, HSK/idiom/tone notes for Chinese)
+  - [ ] Add regression tests covering CN↔JP, JP↔EN, and CN↔EN routing & structured JSON parsing
+- [ ] **Desktop UX**:
+  - [ ] Add quick target-language & per-source-language rule configuration in `Proxy & AI Services` and allow toggling romanization/annotation display per song language
+
+---
+
+## Phase 3: Android 16+ App — Kotlin Compose *(Long-Term · Difficulty: ★★★★★ · Est. 2–4 weeks)*
+*Existing foundation: `core/lyrics-ffi` already exports UniFFI interfaces verified to generate compilable `lyrics_ffi.kt`, and `docs/client-bridge-contract.md` already specifies Android storage & memory hooks.*
+- [ ] **Project & Native Build Pipeline**:
+  - [ ] Initialize `android/` Gradle + Kotlin + Jetpack Compose project (`minSdk` / `targetSdk` targeting Android 16+)
+  - [ ] Set up `cargo-ndk` build scripts & GitHub Actions CI for `arm64-v8a` / `x86_64` `liblyrics_ffi.so` + auto-generated `lyrics_ffi.kt`
+- [ ] **System Media Ingestion & Compliance**:
+  - [ ] Implement `NotificationListenerService` + `MediaSessionManager` real-time media playback monitor (multi-player priority + ad filtering, matching Desktop invariants)
+  - [ ] Implement guided permission onboarding (`Notification Access`, `SYSTEM_ALERT_WINDOW` overlay permission, battery optimization exemption) and Android 16+ compliant Foreground Service with quick-control notification actions
+- [ ] **Storage, Lifecycle & Native Overlay**:
+  - [ ] Inject `Context.cacheDir` / `Context.filesDir` / `Context.noBackupFilesDir/assets` into `StoragePaths` and wire `ComponentCallbacks2.onTrimMemory` → `LyricsEngine::on_memory_pressure()`
+  - [ ] Store API keys securely via Android Keystore / EncryptedSharedPreferences
+  - [ ] Build lightweight native `WindowManager` floating lyrics overlay (touch-through lock, status-bar/notification unlock toggle, portrait/landscape & cutout safe areas, custom styling)
+- [ ] **Mobile UI & Release Packaging**:
+  - [ ] Implement Jetpack Compose screens (Now Playing & Lyrics, AI Line Explainer bottom sheet, Proxy & AI Services, Asset Manager dictionary download/idle-unload, Custom Lyrics Import & Line Corrections)
+  - [ ] Configure signed APK / AAB release build job in `.github/workflows/release.yml`
 
 ---
 
@@ -144,3 +217,4 @@
 | 2026-12-29 | Phase 2 (Single Instance) | Integrated `tauri-plugin-single-instance` first in `desktop/src-tauri/src/lib.rs` (`feat/desktop-single-instance`) so launching LyricsAnywhere while already running or minimized in the system tray focuses the existing Main window instead of spawning a conflicting duplicate process. | Branch `build/desktop-windows-packaging-v0.2.0` to configure Windows NSIS packaging, update release notes/docs, bump to `0.2.0`, and locally build & verify `*-setup.exe`. |
 | 2026-12-29 | Phase 2 (Win11 Packaging v0.2.0) | Added `desktop/src-tauri/tauri.windows.conf.json` (NSIS `currentUser` zero-UAC installer with EN/ZH/JA wizard languages, GPL-3.0-only license, WebView2 bootstrapper), aligned desktop manifests strictly to SemVer `0.2.0` (`core/` kept at `0.1.0`), updated `.github/workflows/release.yml` with dual-OS Windows 11 + Linux release notes & PowerShell checksums, updated bilingual README/Windows docs, and locally built & verified `LyricsAnywhere_0.2.0_x64-setup.exe` (`build/desktop-windows-packaging-v0.2.0`). | User installs & smoke-tests `LyricsAnywhere_0.2.0_x64-setup.exe` on Windows 11, then pushes tag `v0.2.0` to trigger the formal dual-OS Draft Release. |
 | 2026-12-29 | Phase 2 (NSIS Locale Bridge) | Added NSIS `NSIS_HOOK_POSTINSTALL` hook (`packaging/windows/installer-hooks.nsh`) and one-shot startup consumer in `AppState::new` (`fix/desktop-win11-installer-locale-bridge`) so the language selected in the Windows NSIS installer (`en` / `zh-CN` / `ja`) automatically configures the app UI and system tray on next launch; added unit test and rebuilt `LyricsAnywhere_0.2.0_x64-setup.exe`. | Re-verify NSIS installer language selection on Windows 11, then push tag `v0.2.0` for the dual-OS Draft Release. |
+| 2026-12-30 | Phase 2.5 (Roadmap) | Pulled dual-OS `v0.2.0` release (`0bd7889`), refreshed bilingual `README(.zh-CN).md` with livelier emoji formatting and a user-facing Roadmap/TODO section, and expanded `docs/TODO(.zh-CN).md` with difficulty/effort-ordered developer task breakdowns for P1 Custom Lyrics Import UI, P2 Custom 3rd-Party Lyrics Providers & Adapter Spec, P3 Right-Click User Corrections (`userdata.db` v2), P4 Multi-Language CN/JP/EN Expansion, and Phase 3 Android 16+ Client (`docs/roadmap-and-readme-update`). | Start P1 (`feat/desktop-manual-lyrics-import-ui`) to unlock custom `.lrc` import in the desktop UI, or P2 (`feat/core-desktop-custom-lyrics-providers`) for pluggable third-party lyrics APIs. |
