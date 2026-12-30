@@ -105,7 +105,7 @@ The Svelte 5 frontend (`desktop/src/`) and Tauri command/sync layer (`desktop/sr
 - `.deb` installs two `.desktop` entries:
   - `/usr/share/applications/LyricsAnywhere.desktop`: visible launcher in the system App Grid (`StartupWMClass=lyrics-anywhere-desktop`).
   - `/usr/share/applications/org.lyricsanywhere.desktop.desktop`: hidden (`NoDisplay=true`) portal registration entry matching `org.lyricsanywhere.desktop` so XDG Desktop Portal `GlobalShortcuts` works cleanly without duplicating the App Grid icon or leaving stale files in `~/.local/share/applications/`.
-- Japanese dictionaries (IPADIC / UniDic) are downloaded on demand inside **Assets & Storage** to keep installers small.
+- Japanese dictionaries (IPADIC / UniDic) are downloaded on demand inside **Storage** to keep installers small.
 
 ### 3.2 Building Locally on Linux
 

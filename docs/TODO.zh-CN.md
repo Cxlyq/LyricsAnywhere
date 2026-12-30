@@ -96,7 +96,7 @@
 
 > **排序依据**：结合当前 `lyrics-core` 与 `desktop/` 已有代码底座的复用程度、数据库/契约改动范围以及跨端复杂度综合排序。
 
-### P1 · 用户自定义歌词导入界面（已完成 — P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）
+### P1 · 用户自定义歌词导入界面（已随 `desktop v0.3.0` / `core-v0.2.0` 发布）
 *已在 `feat/desktop-manual-lyrics-import-ui` 完成。*
 - [x] **Core 与桌面端 IPC（`core/lyrics-core` 与 `desktop/src-tauri/src/commands.rs`）**：
   - [x] 将 `userdata.db` 幂等升级至 schema v2（为 `manual_lyrics` 增加 `title`/`artist` 元数据列），并在 `UserDataStore` → `LyricsService` → `LyricsEngine` → Tauri 命令与 `tauriBridge.ts` / `mockBridge.ts` 补齐 `preview_manual_lyrics`、`list_manual_lyrics`、`delete_manual_lyrics`
@@ -108,7 +108,7 @@
   - [x] 实时防抖解析预览（同步徽章、总行数、格式化示例时间戳），为手动歌词曲目展示 **手动导入** 徽章与一键**恢复自动**按钮
   - [x] 在「词典与存储」页新增**已导入的自定义歌词**管理列表，并补齐中/日/英三语词条与零警告校验
 
-### P2 · 第三方自定义歌词源接入、优先级排序与数据适配标准（已完成 — P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）
+### P2 · 第三方自定义歌词源接入、优先级排序与数据适配标准（已随 `desktop v0.3.0` / `core-v0.2.0` 发布）
 *已在 `feat/core-desktop-custom-lyrics-providers` 完成。*
 - [x] **第三方歌词供应协议标准文档（`docs/lyrics-provider-spec(.zh-CN).md`）**：
   - [x] 冻结开放的 **LyricsAnywhere 自定义歌词 HTTP 协议 v1**（`/v1/match`、`/v1/search`、`/v1/lyrics/{candidateId}`、鉴权头、状态码语义与严格 JSON 校验规范）
@@ -123,7 +123,7 @@
 - [x] **桌面端配置 UI（`MainApp.svelte` → `代理与 AI 服务`）**：
   - [x] 新增**歌词供应源与优先级**卡片：支持增删改查自定义 HTTP 歌词源、启停开关、上移/下移优先级排序与一键**测试**探测（中/日/英三语）
 
-### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（已完成 — P1+P2+P3 全部完成后统一发布 `desktop v0.3.0` & `core v0.2.0`）
+### P3 · 右键歌词人工校正与 `userdata.db` 持久化覆盖（已随 `desktop v0.3.0` / `core-v0.2.0` 发布）
 *已在 `feat/core-desktop-user-lyric-corrections` 完成。*
 - [x] **受保护存储库升级（`core/lyrics-core/src/storage/userdata_store.rs`）**：
   - [x] 将 `USERDATA_SCHEMA_VERSION` 从 `2` 幂等迁移至 `3`（`migrate_v3`），新增受保护表 `user_annotation_overrides` 与 `user_translation_overrides`（严格物理隔离于 `cache.db`，清理缓存永不丢失），并实现 `copy_overrides_to_doc` 跨原文派生保留未改动行的校正记录
@@ -220,3 +220,4 @@
 | 2026-12-30 | 第二阶段半（P3） | 在 `feat/core-desktop-user-lyric-corrections` 完成 P3 右键歌词人工校正与持久化覆盖全链路：将 `userdata.db` 幂等升级至 schema v3（`user_annotation_overrides` 与 `user_translation_overrides`，与 `cache.db` 清理缓存物理隔离）、在 `ja_annotator` 与 `LyricsEngine` 实现最高优先级 `UserEdited > LlmRefined > Offline` 叠加及 `apply_line_correction` / `reset_line_overrides` / `list_user_override_lines` / `refresh_translation_view`（支持编辑原文安全派生至 `manual_lyrics` 并保留其余行覆盖、无翻译器时亦展示人工译文）、贯通 Tauri IPC 与前端桥接，并在「歌词与 AI 精讲」上线右键菜单 + 行内 `⋯` 按钮 + 原生 `<dialog>` `LineCorrectionModal.svelte`（实时 `<ruby>` 预览、逐分词假名、自定义罗马音、译文编辑、恢复默认与 **已校正** 徽章，中/日/英三语）。 | 在 `tauri dev` 实测右键校正原文/假名/罗马音/译文、清理缓存保留校正及恢复默认，确认后合入 `main` 并统一发布 `desktop v0.3.0` & `core v0.2.0`！ |
 | 2026-12-30 | 第二阶段半（UI 焕新） | 在 `feat/desktop-ui-polish-v0.3` 完成 `v0.3.0` 发版前桌面端 UI 全面打磨：修复 `ManualLyricsImportModal` 与 `LineCorrectionModal` 受 Tailwind Preflight 影响贴左上角问题并实现标题栏自由拖动与双击回中、新增持久化手动侧边栏折叠（`204px` ↔ `68px` 极简图标栏）、在「外观」页新增 7 套浅/深双模式高对比度主题强调色（主窗与悬浮窗同步联动）、优化歌词面板头部紧凑布局，并对中/日/英全界面文案与连通性测试提示做极简瘦身；同步更新双语 UI 设计准则文档。 | 打标发布 `core-v0.2.0`，完成 Windows 11 端针对 P1/P2/P3 与新版 UI 的联调复测后，统一升版发布双平台 `desktop v0.3.0`。 |
 | 2026-12-30 | Core v0.2.0 | 在 `chore/core-release-v0.2.0` 将 Rust Core 工作区（`lyrics-types`、`lyrics-core`、`lyrics-ffi`、`lyrics-cli`）版本号由 `0.1.0` 升至 `0.2.0`，同步刷新 `Cargo.lock` 与 `desktop/src-tauri/Cargo.lock`、完成 Core 全量 `clippy`/`test` 校验，合入 `main` 并推送附注标签 **`core-v0.2.0`**（涵盖 P1 自定义歌词元数据/预览、P2 自定义 HTTP 歌词源与优先级瀑布流、P3 `userdata.db` v3 用户注音/译文持久化覆盖）。 | 在 Windows 11 完成 P1/P2/P3 与新版 UI 的实机联调确认后，升版桌面端三处清单并推送 `v0.3.0` 标签发布双平台正式版。 |
+| 2026-12-30 | Desktop v0.3.0 | Windows 11 与 Linux 双端完成 P1/P2/P3 与新版 UI 验收；在 `build/desktop-release-v0.3.0` 将桌面端三处清单（`desktop/package.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml`）严格对齐至 SemVer `0.3.0`，同步刷新 `desktop/src-tauri/Cargo.lock`、更新 `.github/workflows/release.yml` 发行说明及全部双语文档中的旧页签名称，合入 `main` 并推送附注标签 **`v0.3.0`** 触发双平台 Draft Release。 | 在 GitHub Releases 审核并正式发布 `v0.3.0` 产物；后续路线图为 P4 多语言学习扩展或第三阶段 Android 16+ 客户端。 |

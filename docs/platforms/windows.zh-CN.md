@@ -175,7 +175,7 @@ export interface DesktopBootstrapState {
 | **AI 精讲/精校** | `explain_line` | `{ request: ExplainLineRequest }` | `LineExplanation` | 边通过 `explainStreamChunk` 推流边返回最终结构化卡片 |
 | | `cancel_explain` | `{ requestId: string }` | `void` | 取消正在进行的流式精讲 |
 | | `refine_japanese_annotations` | `{ lyricDocId: string }` | `AnnotationResult` | 供传统机翻/无翻译用户手动触发独立 LLM 当て字精校 |
-| **资源与存储** | `list_assets` | 无 | `AssetDescriptor[]` | 查询词典清单与安装/内存加载状态 |
+| **存储** | `list_assets` | 无 | `AssetDescriptor[]` | 查询词典清单与安装/内存加载状态 |
 | | `download_asset` / `cancel_asset_download` | `{ assetId: string }` | `void` / `boolean` | 走全局代理的断点续传下载与取消 |
 | | `import_local_asset` | `{ assetId, srcPath: string }` | `void` | 本地离线导入词典（含 SHA-256 校验） |
 | | `load_asset` / `unload_asset` / `uninstall_asset` | `{ assetId: string }` | `void` | 热加载、内存卸载、先卸载后删文件的安全卸载 |

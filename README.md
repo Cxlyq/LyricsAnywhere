@@ -13,8 +13,8 @@ Ever been vibing to a Japanese track on Spotify wishing you had floating desktop
 - 🎶 **Zero-Friction System Media Sync**: Automatically follows what is playing on your OS — Windows 11 **WinRT GSMTC** (4-tier multi-player priority + Spotify ad filtering) and Linux **D-Bus MPRIS2** (Spotify Snap/Flatpak/native, Chromium, Firefox, VLC, etc.) — with monotonic-clock interpolation (`< 20 ms` sync accuracy), track-switch debouncing, and persistent per-track timing offsets (`-0.2s` / `+0.2s`).
 - 🗾 **Offline Japanese Furigana & Romaji**: Powered by pure-Rust **Vibrato** morphological analysis with on-demand **IPADIC / UniDic** dictionaries. Accurately aligns Kanji/okurigana Ruby (`<ruby>`/`<rt>`), generates Modified Hepburn or Kunrei Romaji, and automatically unloads dictionaries from RAM when idle to stay feather-light.
 - 🌍 **Whole-Song Contextual Translation & Optional Ateji Refinement**: Translate full songs cohesively via **BYOK LLMs** (Gemini, OpenAI / ChatGPT, DeepSeek, Anthropic, Ollama, OpenRouter, etc.) or traditional translation APIs (**Azure**, **Google Cloud**, **DeepL**, **Custom HTTP**). Optional **LLM Ateji Refinement** fixes artistic/non-standard Kanji readings on top of the offline Vibrato baseline while preserving original lyrics character-for-character.
-- 🧠 **On-Demand AI Line Explainer**: Click any lyric line to get literal & idiomatic translations, key vocabulary (surface, base form, reading, part of speech), grammar breakdowns with JLPT tags, and cultural nuances — complete with surrounding line context and built-in **Test LLM** connectivity checks.
-- 🪟 **True Click-Through Floating Overlay & External CSS Theming**: Borderless translucent desktop overlay with mouse click-through locking, global unlock shortcut (`Ctrl+Alt+L` via XDG Desktop Portal `GlobalShortcuts` on Wayland or native hotkeys on X11/Windows), Light/Dark/System UI themes, `en` / `zh-CN` / `ja` localization, single-instance focus guard, and live hot-reloaded **`custom-overlay.css`** (including staggered double-line or vertical Japanese `writing-mode: vertical-rl` layouts!).
+- 🧠 **On-Demand AI Line Explainer & Right-Click Corrections**: Click any lyric line for literal & idiomatic translations, key vocabulary, JLPT grammar breakdowns, and cultural nuances — or right-click any line to hand-correct lyric text, Furigana, Romaji, or translations (saved permanently in `userdata.db`).
+- 🪟 **True Click-Through Floating Overlay & Customizable UI**: Borderless translucent desktop overlay with mouse click-through locking, global unlock shortcut (`Ctrl+Alt+L` via XDG Desktop Portal `GlobalShortcuts` on Wayland or native hotkeys on X11/Windows), collapsible icon-rail sidebar, Light/Dark/System modes with 7 accent color presets, `en` / `zh-CN` / `ja` localization, single-instance focus guard, and live hot-reloaded **`custom-overlay.css`** (including vertical Japanese `writing-mode: vertical-rl` layouts!).
 - 🔐 **Proxy-First & Privacy-Clean Storage**: Hot-reloadable Direct / System / HTTP / HTTPS / SOCKS5 proxy across all network calls; API keys stored exclusively in your OS secure keyring (**Windows Credential Manager** / **GNOME Keyring & KWallet** — never plaintext on disk); dual SQLite storage separating disposable caches (`cache.db`) from protected user preferences (`userdata.db`).
 
 ---
@@ -24,8 +24,8 @@ Ever been vibing to a Japanese track on Spotify wishing you had floating desktop
 | Platform | Status | Highlights |
 | :--- | :--- | :--- |
 | 🦀 **Rust Core (`core/`)** | ✅ Released (`core-v0.2.0`) | Timeline sync, multi-level + custom HTTP lyrics waterfall, dual-DB v3 storage (manual lyrics & user corrections), proxy, Vibrato annotator, translator, LLM explainer, UniFFI bindings |
-| 🪟 **Windows 11 Desktop (`desktop/`)** | ✅ **Released (`v0.2.0`)** | Zero-UAC NSIS installer (`*-setup.exe` with EN/ZH/JA wizard-to-app locale sync), WinRT GSMTC 4-tier priority, Credential Manager, click-through overlay, single-instance guard |
-| 🐧 **Linux Desktop (`desktop/`)** | ✅ **Released (`v0.2.0`)** | `.deb` + `.AppImage` + optional standalone GNOME Shell 46–50 Wayland extension |
+| 🪟 **Windows 11 Desktop (`desktop/`)** | ✅ **Released (`v0.3.0`)** | Zero-UAC NSIS installer (`*-setup.exe` with EN/ZH/JA wizard-to-app locale sync), WinRT GSMTC 4-tier priority, Credential Manager, custom `.lrc` import, custom lyrics sources, right-click corrections, 7 accent themes |
+| 🐧 **Linux Desktop (`desktop/`)** | ✅ **Released (`v0.3.0`)** | `.deb` + `.AppImage` + optional standalone GNOME Shell 46–50 Wayland extension |
 | 🤖 **Android 16+ (`android/`)** | 🧭 Planned | Kotlin + Jetpack Compose + `lyrics-ffi` (UniFFI) |
 
 ---
@@ -36,7 +36,7 @@ Here is what we are building next (roughly ordered from nearest releases to long
 
 - [x] 📄 **Custom Lyrics Import UI**: Import your own `.lrc` / plain-text lyrics directly in the app (with clear song title & artist binding, live parse preview, and Saved Lyrics management) so niche tracks or fan transcriptions work effortlessly offline.
 - [x] 🔌 **Custom Third-Party Lyrics Providers & Priority Ordering**: Add your own HTTP lyrics APIs, reorder provider priority freely alongside LRCLIB, and follow the open [Custom Lyrics Provider Spec](docs/lyrics-provider-spec.md) to adapt any non-standard source locally.
-- [x] ✏️ **Right-Click Lyric Corrections**: Right-click any lyric line in **Lyrics & AI Explainer** to hand-edit lyric text, Furigana, Romaji, or translations — saved safely in `userdata.db` and prioritized automatically on every future play.
+- [x] ✏️ **Right-Click Lyric Corrections**: Right-click any lyric line in **Lyrics** to hand-edit lyric text, Furigana, Romaji, or translations — saved safely in `userdata.db` and prioritized automatically on every future play.
 - [ ] 🌐 **Expanded Multi-Language Learning *(Long-Term)***: Bidirectional **Chinese ↔ Japanese ↔ English** translation, smart source-language routing, and broader language-learning aids beyond Japanese.
 - [ ] 🤖 **Android 16+ App *(Long-Term)***: Native Kotlin + Jetpack Compose mobile client sharing the exact same Rust core with lightweight system floating lyrics.
 
@@ -73,8 +73,8 @@ Download the latest release from [GitHub Releases](https://github.com/Cxlyq/Lyri
   ```
 
 ### ⚡ First-Run Quick Start
-1. Open **Assets & Storage** and download a Japanese dictionary (**IPADIC** recommended for lightweight RAM usage, or **UniDic** for higher accuracy) to keep the installer tiny and unlock offline Furigana/Romaji.
-2. *(Optional)* Open **Proxy & AI Services** to configure a proxy, add your own LLM API key (click **Test LLM** to verify), and pick a translation provider.
+1. Open **Storage** and download a Japanese dictionary (**IPADIC** recommended for lightweight RAM usage, or **UniDic** for higher accuracy) to keep the installer tiny and unlock offline Furigana/Romaji.
+2. *(Optional)* Open **Services** to configure a proxy, custom lyrics sources, LLM API key (click **Test** to verify), and translation provider.
 3. Hit play on Spotify, Apple Music, NetEase Cloud Music, QQ Music, or any GSMTC / MPRIS2-compatible player — lyrics, Furigana, Romaji, and translations appear automatically! Press **`Ctrl+Alt+L`** (or use the system tray) to toggle overlay click-through lock. 🎉
 
 ---
@@ -88,7 +88,7 @@ Built as a **frontend/backend-decoupled Monorepo** powered by a shared Rust core
   - `core/lyrics-core`: Decoupled domain modules (`net`, `storage`, `lyrics`, `media_sync`, `assets`, `ja_annotator`, `translator`, `llm`) and the `LyricsEngine` orchestration facade
   - `core/lyrics-ffi`: UniFFI binding layer for Android (Kotlin)
   - `core/lyrics-cli`: Headless CLI harness for end-to-end verification and debugging
-- **`desktop/`** *(released `v0.2.0` — Windows 11 & Linux)*: Tauri v2 + Svelte 5 + Vite + TypeScript desktop app (`desktop/linux-gnome-extension/` holds the standalone GNOME Shell extension)
+- **`desktop/`** *(released `v0.3.0` — Windows 11 & Linux)*: Tauri v2 + Svelte 5 + Vite + TypeScript desktop app (`desktop/linux-gnome-extension/` holds the standalone GNOME Shell extension)
 - **`android/`** *(planned)*: Kotlin + Jetpack Compose mobile app (Android 16+)
 
 ---

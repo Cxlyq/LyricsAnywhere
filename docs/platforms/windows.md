@@ -175,7 +175,7 @@ All fallible commands return `Result<T, CoreError>` so frontend error handling s
 | **AI Services** | `explain_line` | `{ request: ExplainLineRequest }` | `LineExplanation` | Streams via `explainStreamChunk`, resolves with structured card |
 | | `cancel_explain` | `{ requestId: string }` | `void` | Cancels in-flight explanation token |
 | | `refine_japanese_annotations` | `{ lyricDocId: string }` | `AnnotationResult` | Standalone LLM Ateji pass (for traditional MT / no-translator users) |
-| **Assets & Storage** | `list_assets` | — | `AssetDescriptor[]` | Lists dictionaries and current install/RAM state |
+| **Storage** | `list_assets` | — | `AssetDescriptor[]` | Lists dictionaries and current install/RAM state |
 | | `download_asset` / `cancel_asset_download` | `{ assetId: string }` | `void` / `boolean` | Proxy-aware resumable download / cancellation |
 | | `import_local_asset` | `{ assetId, srcPath: string }` | `void` | Offline SHA-256 verified dictionary import |
 | | `load_asset` / `unload_asset` / `uninstall_asset` | `{ assetId: string }` | `void` | Hot load, RAM unload, Windows-safe unload-before-delete |
